@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { zipSync } from 'fflate'
 import { expect, it } from 'vitest'
-import { downloadPrimaryRuntimeAsset, prepareOfficeSkillAssets, primaryRuntimePayloadDigest, prunePnpmForeignNativePackages, smokePrimaryRuntime, unpackPrimaryRuntimeWheel } from './prepare.ts'
+import { downloadPrimaryRuntimeAsset, prepareOfficeSkillAssets, primaryRuntimePayloadDigest, prunePnpmForeignNativePackages, smokeKiCadPythonRuntime, smokePrimaryRuntime, unpackPrimaryRuntimeWheel } from './prepare.ts'
 import lock from './lock.json' with { type: 'json' }
 
 it('covers every SDK wheel target with the shared interpreter lock', () => {
@@ -154,6 +154,37 @@ it('copies complete Office resources outside the application archive and removes
 
 it('gives Python-only payloads a distinct identity', () => {
   expect(primaryRuntimePayloadDigest('linux-x64', lock, undefined)).not.toBe(primaryRuntimePayloadDigest('linux-x64', lock, '11.7.0'))
+})
+
+it.each(Object.keys(lock.targets))('records the isolated KiCad IPC distributions for %s', (target) => {
+  const normalize = (name: string): string => name.toLowerCase().replace(/[-_.]+/gu, '-')
+  const kicadWheels = [...lock.kicad.wheels, ...lock.kicad.targets[target as keyof typeof lock.kicad.targets].kicadWheels]
+  const wheels = kicadWheels.map(({ url }) => {
+    const [name, version] = basename(new URL(url).pathname).split('-')
+    return [normalize(name!), version] as const
+  })
+  const declared = Object.entries(lock.kicad.packages).map(([name, version]) => [normalize(name), version] as const)
+  expect(new Set(wheels.map(([name]) => name)).size).toBe(wheels.length)
+  expect(Object.fromEntries(wheels)).toEqual(Object.fromEntries(declared))
+  // The isolated runtime must never share a distribution name with the Office payload by accident.
+  expect(Object.keys(Object.fromEntries(wheels)).filter(name => name in lock.pythonPackages)).toEqual([])
+})
+
+it('invalidates payload identity when the KiCad runtime changes', () => {
+  const version = structuredClone(lock)
+  version.kicad.version = '0.9.3'
+  const wheel = structuredClone(lock)
+  wheel.kicad.wheels[0]!.sha256 = 'b'.repeat(64)
+  const original = primaryRuntimePayloadDigest('win-x64', lock, '11.7.0')
+  expect(primaryRuntimePayloadDigest('win-x64', version, '11.7.0')).not.toBe(original)
+  expect(primaryRuntimePayloadDigest('win-x64', wheel, '11.7.0')).not.toBe(original)
+})
+
+it('performs no KiCad smoke when the payload predates the isolated runtime', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'primary-without-kicad-'))
+  try {
+    expect(() => { smokeKiCadPythonRuntime(root) }).not.toThrow()
+  } finally { await rm(root, { recursive: true, force: true }) }
 })
 
 it('keeps carrier pnpm versions aligned with the shared payload build', () => {

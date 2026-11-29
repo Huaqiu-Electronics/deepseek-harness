@@ -57,6 +57,7 @@ import { DesktopUpdateSchedule, resolveDesktopUpdateScheduleConfig } from './upd
 import { desktopUpdateErrorSummary, presentDesktopUpdate } from './update-presentation.ts'
 import { desktopErrorState } from './startup-error.ts'
 import { readDesktopLoginShellEnvironment, resolveDesktopLoginShellConfig } from './login-shell-environment.ts'
+import { applyKiCadPythonRuntime, describeKiCadPythonRuntime, loadKiCadPythonRuntime } from './kicad-python-runtime.ts'
 import { DesktopMandatoryUpdatePolicy, resolveDesktopPolicyConfig, type DesktopPolicyState } from './mandatory-update-policy.ts'
 import { desktopClientMetadata, desktopClientVersion } from './client-metadata.ts'
 import { DesktopMandatoryUpdateWindow } from './mandatory-update-window.ts'
@@ -393,7 +394,22 @@ async function main(): Promise<void> {
     return result.environment
   })
   let hostEnvironment: NodeJS.ProcessEnv = process.env
-  const prepareHostEnvironment = async (): Promise<void> => { hostEnvironment = await loginShell }
+  // The bundled KiCad IPC interpreter is validated alongside the login-shell
+  // read, before any Host child exists. A missing or broken payload only marks
+  // the capability unavailable; unrelated startup never waits on it and never
+  // receives an unproven path.
+  const kicadPython = loadKiCadPythonRuntime(primaryRuntime, process.env)
+  let reportedKicadPython = false
+  const prepareHostEnvironment = async (): Promise<void> => {
+    const [inherited, runtime] = [await loginShell, await kicadPython]
+    hostEnvironment = applyKiCadPythonRuntime(runtime, inherited)
+    if (!reportedKicadPython) {
+      reportedKicadPython = true
+      const summary = describeKiCadPythonRuntime(runtime)
+      if (runtime.available) console.log(summary)
+      else console.warn(summary)
+    }
+  }
   let quitting = false
   let startup: Promise<void> | undefined
   let workspaceRecovery: Promise<void> | undefined

@@ -6,7 +6,7 @@ import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, r
 import { cp } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, delimiter, dirname, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import extractZip from 'extract-zip'
 import { x as extractTar } from 'tar'
@@ -14,6 +14,11 @@ import { copyPrimaryRuntime, parsePrimaryRuntime, workspaceDependencyPaths, type
 import { acceptsNpmPlatform } from '../npm-platform.ts'
 import lock from './lock.json' with { type: 'json' }
 import { prunePrimaryRuntimePythonTests } from './prune-python-tests.ts'
+
+/** Payload file the shell reads to locate the isolated KiCad IPC runtime. */
+const KICAD_MANIFEST = 'kicad-python.json'
+/** Isolated directory: KiCad IPC libraries are never mixed into the Office site-packages. */
+const KICAD_SITE_PACKAGES = 'python-kicad'
 
 /**
  * Download or reuse an archive only when its bytes match the release lock.
@@ -122,12 +127,13 @@ async function pythonArchive(target: keyof typeof lock.targets, cache: string): 
 export function primaryRuntimePayloadDigest(
   target: keyof typeof lock.targets, runtimeLock: typeof lock, pnpmVersion: string | undefined,
 ): string {
-  const { pythonVersion, pythonRelease, nodeVersion, wheels, pythonPackages } = runtimeLock
+  const { pythonVersion, pythonRelease, nodeVersion, wheels, pythonPackages, kicad } = runtimeLock
   // Identity preserves key order within the selected target, wheel records and distribution map, plus wheel-entry order.
   // Bump format when extraction or assembly changes payload bytes without changing locked inputs.
   return createHash('sha256').update(JSON.stringify({
-    format: 8, target, pythonVersion, pythonRelease, nodeVersion: pnpmVersion === undefined ? undefined : nodeVersion,
+    format: 9, target, pythonVersion, pythonRelease, nodeVersion: pnpmVersion === undefined ? undefined : nodeVersion,
     artifact: runtimeLock.targets[target], wheels, pythonPackages, pnpm: pnpmVersion,
+    kicad: { version: kicad.version, wheels: kicad.wheels, artifact: kicad.targets[target] },
   })).digest('hex')
 }
 
@@ -181,6 +187,16 @@ export function prunePnpmForeignNativePackages(pnpm: string, platform: NodeJS.Pl
 export async function prepareOfficeSkillAssets(source: string, destination: string): Promise<void> {
   rmSync(destination, { recursive: true, force: true })
   await cp(source, destination, { recursive: true, dereference: true })
+}
+
+/**
+ * Express one payload path relative to the payload root with `/` separators.
+ * @param root - Payload root.
+ * @param path - Absolute path inside the payload.
+ * @returns Relocatable manifest entry, identical on every platform.
+ */
+function payloadRelative(root: string, path: string): string {
+  return relative(root, path).split(sep).join('/')
 }
 
 /** A locked interpreter and wheel target. */
@@ -252,6 +268,20 @@ export async function preparePrimaryRuntime(options: PreparePrimaryRuntimeOption
       await unpackPrimaryRuntimeWheel(await downloadPrimaryRuntimeAsset(wheel.url, wheel.sha256, paths.downloads), entries.pythonPackages)
     }
     prunePrimaryRuntimePythonTests(entries.pythonPackages)
+    // KiCad IPC libraries live in their own site-packages: the Office payload never
+    // sees protobuf/pynng, and a protobuf upgrade for one never breaks the other.
+    const kicadSitePackages = join(dependencies, KICAD_SITE_PACKAGES, 'site-packages')
+    mkdirSync(kicadSitePackages, { recursive: true })
+    for (const wheel of [...lock.kicad.wheels, ...(lock.kicad.targets[target]?.kicadWheels ?? [])]) {
+      await unpackPrimaryRuntimeWheel(await downloadPrimaryRuntimeAsset(wheel.url, wheel.sha256, paths.downloads), kicadSitePackages)
+    }
+    writeFileSync(join(output, KICAD_MANIFEST), `${JSON.stringify({
+      kicadPython: lock.kicad.version,
+      python: lock.pythonVersion,
+      executable: payloadRelative(output, entries.python),
+      sitePackages: payloadRelative(output, kicadSitePackages),
+      packages: lock.kicad.packages,
+    }, undefined, 2)}\n`)
     writeFileSync(join(output, 'runtime.json'), `${JSON.stringify(manifest, undefined, 2)}\n`)
     const destination = join(paths.runtime, 'primary-runtime')
     rmSync(destination, { recursive: true, force: true })
@@ -262,6 +292,43 @@ export async function preparePrimaryRuntime(options: PreparePrimaryRuntimeOption
   const assets = options.skillSource ?? join(dirname(createRequire(import.meta.url).resolve('@deepseek-ai/dsh-skill-office/package.json')), 'assets')
   await prepareOfficeSkillAssets(assets,
     join(paths.runtime, 'office-skills'))
+}
+
+/** Python probe for the packaged KiCad IPC payload: every import the bundled scripts need. */
+function kicadProbe(version: string): string {
+  return 'import importlib.metadata as metadata, kipy, google.protobuf, pynng, zstandard; ' +
+    `assert metadata.version("kicad-python") == ${JSON.stringify(version)}`
+}
+
+/**
+ * Verify the isolated KiCad IPC payload imports with the payload's own interpreter.
+ * @param root - Final payload directory carrying `kicad-python.json`.
+ * @param environment - Scrubbed subprocess environment; the payload directory is
+ *   the only addition to `PYTHONPATH`, and the user site directory stays out.
+ * @returns Nothing; a payload without the manifest is skipped, so older
+ *   installations still smoke-test as before.
+ */
+export function smokeKiCadPythonRuntime(root: string, environment: NodeJS.ProcessEnv = process.env): void {
+  let text: string
+  try {
+    text = readFileSync(join(root, KICAD_MANIFEST), 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw error
+  }
+  const manifest = JSON.parse(text) as { kicadPython: string; executable: string; sitePackages: string }
+  const executable = join(root, ...manifest.executable.split('/'))
+  const sitePackages = join(root, ...manifest.sitePackages.split('/'))
+  const inherited = environment.PYTHONPATH
+  execFileSync(executable, ['-B', '-c', kicadProbe(manifest.kicadPython)], {
+    stdio: 'inherit',
+    timeout: 120_000,
+    env: {
+      ...environment,
+      PYTHONPATH: inherited === undefined || inherited === '' ? sitePackages : `${sitePackages}${delimiter}${inherited}`,
+      PYTHONNOUSERSITE: '1',
+    },
+  })
 }
 
 /**
@@ -291,6 +358,7 @@ export function smokePrimaryRuntime(root: string, environment: NodeJS.ProcessEnv
   execFileSync(entries.python, ['-I', '-B', join(import.meta.dirname, 'smoke.py'), JSON.stringify(manifest.pythonPackages),
     manifest.python], options)
   execFileSync(entries.python, ['-I', '-B', '-m', 'pip', 'check'], options)
+  smokeKiCadPythonRuntime(root, environment)
   if (entries.node !== undefined) execFileSync(entries.node, ['-e', `if (process.versions.node !== ${JSON.stringify(manifest.node)}) process.exit(1)`], options)
   if (entries.pnpm !== undefined && entries.node !== undefined) execFileSync(entries.node, [entries.pnpm, '--version'], options)
 }
