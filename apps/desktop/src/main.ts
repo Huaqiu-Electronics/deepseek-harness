@@ -40,6 +40,7 @@ import { readDeviceInfo } from './device-info.ts'
 import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
 import type { DesktopMessages } from './locale.ts'
 import { claimDesktopSingleInstance } from './single-instance.ts'
+import { bootstrapDesktopIdentity } from './electron-identity.ts'
 import { desktopUpdateChannel } from './update-channel.ts'
 import { DesktopUpdateCoordinator } from './update-coordinator.ts'
 import { prepareDesktopUpdateWindow } from './update-window.ts'
@@ -80,6 +81,15 @@ let shuttingDown = false
  * development restart command. The installer handoff has its own before-quit branch.
  */
 let skipQuitConfirmation = false
+/**
+ * Claim this product's own Electron profile before the first path under the default
+ * one is read. Stays the first statement in this module: the locale cache below,
+ * `setAppLogsPath()`, updater state and the single-instance lock all resolve from
+ * `userData`, and an upstream DeepSeek Harness install on the same machine keeps the
+ * package-derived default (`%APPDATA%\@deepseek-ai\dsh-desktop`) to itself.
+ */
+const desktopIdentity = bootstrapDesktopIdentity(app, { commandLine: process.argv })
+if (desktopIdentity.userData !== undefined) console.info('desktop identity: userData', desktopIdentity.userData)
 let windowsLanguage: string | undefined = readDesktopLocaleCache(app.getPath('userData'))
 /**
  * Whether the backend has reached ready: false until the first ready, back to

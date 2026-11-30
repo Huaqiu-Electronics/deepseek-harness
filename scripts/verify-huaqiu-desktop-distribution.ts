@@ -275,6 +275,33 @@ export async function verifyHuaqiuDesktopDistribution(root: string): Promise<Dis
       : undefined
   check('welcome-wordmark-branded', welcomeBrand.includes('HUAQIU') ? staleWordmark : 'the welcome wordmark does not name Huaqiu')
 
+  // 13. The packaged product owns its Electron profile, and the uninstaller removes only that one.
+  const mainSource = readText(join(root, 'apps/desktop/src/main.ts')) ?? ''
+  const identitySource = readText(join(root, 'apps/desktop/src/electron-identity.ts')) ?? ''
+  const uninstallScript = (readText(join(root, 'apps/desktop/installer/uninstall.nsh')) ?? '')
+    .split(/\r?\n/u).filter(line => !line.trimStart().startsWith(';')).join('\n')
+  const identityProblems: string[] = []
+  if (!identitySource.includes("DESKTOP_IDENTITY_SCOPE = '@huaqiu'")) {
+    identityProblems.push('src/electron-identity.ts does not claim the @huaqiu profile scope')
+  }
+  const bootstrap = mainSource.indexOf('bootstrapDesktopIdentity(app')
+  if (bootstrap < 0) identityProblems.push('src/main.ts never applies the Electron identity')
+  for (const later of [
+    "readDesktopLocaleCache(app.getPath('userData'))",
+    'app.setAppLogsPath()',
+    'claimDesktopSingleInstance(app',
+  ]) {
+    const position = mainSource.indexOf(later)
+    if (position !== -1 && position < bootstrap) identityProblems.push(`src/main.ts reaches ${later} before the identity is applied`)
+  }
+  if (!uninstallScript.includes('$APPDATA\\@huaqiu\\dsh-desktop')) {
+    identityProblems.push('installer/uninstall.nsh does not remove @huaqiu\\dsh-desktop')
+  }
+  if (/APP_PACKAGE_NAME|@deepseek-ai/u.test(uninstallScript)) {
+    identityProblems.push('installer/uninstall.nsh can remove the upstream Electron profile')
+  }
+  check('electron-profile-isolated', identityProblems.length === 0 ? undefined : identityProblems.join('; '))
+
   return { checks, failures: checks.flatMap(entry => entry.failure === undefined ? [] : [`${entry.id}: ${entry.failure}`]) }
 }
 

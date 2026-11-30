@@ -1,4 +1,4 @@
-; Electron user data and updater downloads leave with the application; the Harness home is never touched.
+; The Electron profile this product owns leaves with the application; the Harness home and data shared with the official build are never touched.
 !include FileFunc.nsh
 Var UnTarget
 Var UnHome
@@ -23,14 +23,13 @@ Function un.CleanData
   ; Only a DSH_HOME published as a Windows environment variable is visible here.
   ReadEnvStr $UnHome DSH_HOME
   ClearErrors
-  StrCpy $UnTarget "$APPDATA\${PRODUCT_FILENAME}"
+  ; Only the Electron profile this product owns. Electron derives the default profile
+  ; from the package name, and the official DeepSeek Harness ships the same package name,
+  ; so the package-name-derived directory is *its* data on a shared machine and never ours.
+  ; The product-scoped directory comes from `src/electron-identity.ts`.
+  StrCpy $UnTarget "$APPDATA\@huaqiu\dsh-desktop"
   Call un.RemoveData
-  !ifdef APP_PACKAGE_NAME
-    ; Electron derives user data from the package name; a scoped name nests it one directory deeper.
-    StrCpy $UnTarget "$APPDATA\${APP_PACKAGE_NAME}"
-    Call un.RemoveData
-    System::Call '$PLUGINSDIR\window-frame.dll::UninstallRemoveEmptyParents(w "$UnTarget", w "$APPDATA") ?c'
-  !endif
-  StrCpy $UnTarget "$LOCALAPPDATA\${DSH_UPDATER_CACHE_NAME}"
-  Call un.RemoveData
+  System::Call '$PLUGINSDIR\window-frame.dll::UninstallRemoveEmptyParents(w "$UnTarget", w "$APPDATA") ?c'
+  ; The updater download cache is $LOCALAPPDATA\<package-derived name>-updater, so the official
+  ; build downloads into the same directory; it is left in place rather than deleted for this product.
 FunctionEnd

@@ -7,8 +7,11 @@
  * `scripts/electron-builder-config.mjs` and the packaging environment.
  *
  * Keep the package name (`@deepseek-ai/dsh-desktop`) and the in-app document
- * scheme (`dsh-app`, `ipc.ts`) unchanged: Electron derives `userData` from the
- * package name, so renaming it would strand every existing Huaqiu profile.
+ * scheme (`dsh-app`, `ipc.ts`) unchanged: the package name is the upstream identity
+ * existing profiles and integrations name. Electron's default `userData` follows that
+ * package name, so `src/electron-identity.ts` overrides the path for the packaged
+ * product instead of renaming the package — the official DeepSeek Harness keeps the
+ * package-derived directory and its own single-instance lock.
  */
 
 /** Product name shown in the About panel, installer and window title. */
