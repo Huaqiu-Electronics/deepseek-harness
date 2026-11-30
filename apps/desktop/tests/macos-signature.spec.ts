@@ -74,6 +74,8 @@ describe('desktop macOS release signature', () => {
       '**/*.{node,dylib,dll,so,exe}',
       '**/@vscode/ripgrep-*/bin/rg',
       '**/node_modules/@deepseek-ai/dsh-experimental-cua-macos/native/bin/**/*',
+      // Its Python templates run with cwd = the skill's scripts directory.
+      '**/node_modules/@huaqiu/dsh-kicad/**/*',
     ]))
     expect(config).toMatchObject({
       appId: RELEASE_ENVIRONMENT.DSH_DESKTOP_APP_ID,
