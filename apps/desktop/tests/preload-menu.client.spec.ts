@@ -56,7 +56,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-it('runs the loaded plugin workflow from the Place Order entry without opening a popup', () => {
+it('runs the loaded plugin workflow from the Order entry without opening a popup', () => {
   const placeOrder = vi.fn(() => true)
   register(placeOrder)
   menu = installWindowsMenu()
@@ -78,7 +78,7 @@ it('explains that the plugin is not loaded instead of silently doing nothing', (
   expect(notice.hidden).toBe(true)
   button.click()
   expect(notice.hidden).toBe(false)
-  expect(notice.textContent).toBe('Place Order is unavailable: the Huaqiu EDA plugin is not loaded yet.')
+  expect(notice.textContent).toBe('Order is unavailable: the Huaqiu EDA plugin is not loaded yet.')
   expect(invoke).not.toHaveBeenCalled()
 })
 
@@ -94,7 +94,7 @@ it('forgets the workflow as soon as the plugin withdraws it', () => {
   unregister = undefined
   button.click()
   expect(notice.hidden).toBe(false)
-  expect(notice.textContent).toBe('Place Order is unavailable: the Huaqiu EDA plugin is not loaded yet.')
+  expect(notice.textContent).toBe('Order is unavailable: the Huaqiu EDA plugin is not loaded yet.')
 })
 
 it('reports a rejected workflow and leaves the entry ready for a retry', () => {
@@ -107,10 +107,10 @@ it('reports a rejected workflow and leaves the entry ready for a retry', () => {
   const notice = host.shadowRoot!.querySelector('[data-menu-notice]') as HTMLElement
   button.click()
   expect(log).toHaveBeenCalledWith('Desktop place order menu failed', error)
-  expect(notice.textContent).toBe('Place Order could not be opened. Try again from the Huaqiu panel.')
+  expect(notice.textContent).toBe('Order could not be opened. Try again from the Huaqiu panel.')
 })
 
-it('cycles arrow keys past Place Order and runs it with Enter', () => {
+it('cycles arrow keys past Order and runs it with Enter', () => {
   const placeOrder = vi.fn(() => true)
   register(placeOrder)
   menu = installWindowsMenu()

@@ -4,14 +4,6 @@ import { DESKTOP_IPC } from './ipc.ts'
 import { resolveDesktopLocale } from './locale.ts'
 import { runPlaceOrderHandler } from './preload-place-order.ts'
 
-/** Cart glyph, drawn once at 14px like the app's other menu icons. */
-const CART_ICON = `
-<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  <circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/>
-  <path d="M2.5 3.5h3l2.6 12.2a1.6 1.6 0 0 0 1.6 1.3h9.4a1.6 1.6 0 0 0 1.6-1.3L22 8H6.4"/>
-</svg>`
-
 /**
  * Mount the Windows caption menubar without moving focus out of the active editor.
  * @returns Language refresh and document teardown operations.
@@ -33,8 +25,6 @@ export function installWindowsMenu(): { update(): void; dispose(): void } {
       color: var(--dsw-alias-label-primary); }
     button:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
     :host-context(html[data-input-modality='pointer']) button:focus-visible { outline-color: transparent; }
-    button[data-place-order] { display: flex; align-items: center; gap: 6px; }
-    button[data-place-order] svg { opacity: .9; }
     [data-menu-notice] { position: fixed; top: calc(var(--dsh-windows-titlebar-height) + 4px);
       left: var(--dsh-windows-menu-start, 48px); max-width: 320px; padding: 6px 10px; border-radius: 6px;
       background: var(--dsw-alias-bg-base, #26262a); color: var(--dsw-alias-label-primary);
@@ -124,16 +114,14 @@ export function installWindowsMenu(): { update(): void; dispose(): void } {
     if (noticeTimer !== undefined) clearTimeout(noticeTimer)
     noticeTimer = setTimeout(() => { notice.hidden = true }, 4000)
   }
-  const placeOrderButton = document.createElement('button')
-  placeOrderButton.type = 'button'
-  placeOrderButton.setAttribute('role', 'menuitem')
-  placeOrderButton.setAttribute('data-place-order', '')
-  placeOrderButton.tabIndex = -1
-  placeOrderButton.innerHTML = `${CART_ICON}<span></span>`
-  const placeOrderLabel = placeOrderButton.querySelector('span')
-  placeOrderButton.addEventListener('pointerdown', (event) => { event.preventDefault() })
-  placeOrderButton.addEventListener('mousedown', (event) => { event.preventDefault() })
-  const runPlaceOrder = (): void => {
+  const orderButton = document.createElement('button')
+  orderButton.type = 'button'
+  orderButton.setAttribute('role', 'menuitem')
+  orderButton.setAttribute('data-order', '')
+  orderButton.tabIndex = -1
+  orderButton.addEventListener('pointerdown', (event) => { event.preventDefault() })
+  orderButton.addEventListener('mousedown', (event) => { event.preventDefault() })
+  const runOrder = (): void => {
     // The plugin registers through `dshDesktop.registerPlaceOrder`; a page-set
     // global would not survive `contextIsolation`. No registration means no
     // plugin, which the notice says plainly.
@@ -144,23 +132,23 @@ export function installWindowsMenu(): { update(): void; dispose(): void } {
       showNotice(messages.placeOrderFailed)
     }
   }
-  placeOrderButton.addEventListener('click', runPlaceOrder)
-  placeOrderButton.addEventListener('keydown', (event) => {
+  orderButton.addEventListener('click', runOrder)
+  orderButton.addEventListener('keydown', (event) => {
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault()
       const step = event.key === 'ArrowLeft' ? -1 : 1
-      const next = buttons[(buttons.indexOf(placeOrderButton) + step + buttons.length) % buttons.length]
+      const next = buttons[(buttons.indexOf(orderButton) + step + buttons.length) % buttons.length]
       if (next === undefined) return
-      placeOrderButton.tabIndex = -1
+      orderButton.tabIndex = -1
       next.tabIndex = 0
       next.focus()
     } else if (event.key === 'Enter' || event.key === 'ArrowDown' || event.key === ' ') {
       event.preventDefault()
-      runPlaceOrder()
+      runOrder()
     }
   })
-  bar.append(placeOrderButton)
-  buttons.push(placeOrderButton)
+  bar.append(orderButton)
+  buttons.push(orderButton)
   shadow.append(style, bar, notice)
   const mount = (): void => {
     // AppFrame owns this seat; boot readiness alone precedes the rendered application.
@@ -176,9 +164,9 @@ export function installWindowsMenu(): { update(): void; dispose(): void } {
     bar.setAttribute('aria-label', messages.menuBar)
     applicationButton.textContent = messages.application
     editButton.textContent = messages.edit
-    if (placeOrderLabel !== null) placeOrderLabel.textContent = messages.placeOrder
-    placeOrderButton.setAttribute('aria-label', messages.placeOrder)
-    placeOrderButton.title = messages.placeOrder
+    orderButton.textContent = messages.order
+    orderButton.setAttribute('aria-label', messages.order)
+    orderButton.title = messages.order
   }
   update()
   return {
