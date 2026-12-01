@@ -50,6 +50,7 @@ describe('ui-theme host', () => {
     })
     const configuration = await liveConfig(ctx, { Config, apply })
     const { fiber } = configuration
+    await configuration.update({ preference: 'system' })
     const rows = collect(ctx)
     expect(rows).toHaveLength(3)
     expect(rows[0]).toMatchObject({ kind: 'style' })
@@ -69,10 +70,10 @@ describe('ui-theme host', () => {
     expect(collect(ctx)).toEqual([{ kind: 'script', placement: 'head', text: 'window.afterTheme=true' }])
   })
 
-  it('uses the system preference without a settings provider', async () => {
+  it('uses the default preference without a settings provider', async () => {
     const ctx = new Context()
     await ctx.plugin({ Config, apply }).await()
-    expect(rowText(collect(ctx)[1])).toContain('const preference = "system"')
+    expect(rowText(collect(ctx)[1])).toContain(`const preference = "${DEFAULT_PREFERENCE}"`)
   })
 
 

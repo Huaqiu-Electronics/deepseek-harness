@@ -70,10 +70,11 @@ describe('theme bootstrap row', () => {
     )
   })
 
-  it('defaults to system and falls back to light when matchMedia is unavailable', () => {
+  it('defaults to dark without consulting matchMedia', () => {
     vi.stubGlobal('matchMedia', undefined)
     executeBootstrap()
-    expect(document.body.hasAttribute(DARK_ATTRIBUTE)).toBe(false)
+    expect(document.documentElement.dataset.dsThemeSource).toBe('dark')
+    expect(document.body.hasAttribute(DARK_ATTRIBUTE)).toBe(true)
   })
 
   it('writes the durable font sizes and their defaults', () => {

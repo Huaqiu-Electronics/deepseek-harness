@@ -534,9 +534,12 @@ describe('web e2e: settings modal and General preferences', () => {
       expect(state.background).not.toBe('rgba(0, 0, 0, 0)')
       expect(state.themeColor).toBe(state.background)
     }
-    // Pin the OS scheme to light so the default `system` preference resolves
-    // light and the dark flip below is unambiguously the gesture's doing.
+    // Pin the OS scheme to light and select `light` before the flip, so the
+    // dark preference below is unambiguously the gesture's doing.
     await page.emulateMedia({ colorScheme: 'light' })
+    await openSettings(page, 'zh')
+    await selectTheme(page.getByRole('dialog', { name: '设置' }).getByRole('button', { name: '浅色' }), 'light')
+    await page.keyboard.press('Escape')
     const light = await readState()
     expect(light.attr).toBe(false)
     expect(light.faviconPaths).toEqual(['/favicon.svg'])
@@ -607,7 +610,7 @@ describe('web e2e: settings modal and General preferences', () => {
     await expect.poll(async () => (await readState()).faviconPaths).toEqual(['/favicon-dark.svg'])
     expectThemeColorSynchronized(await readState())
     // Restore for the specs that follow: light preference beats the emulated
-    // dark OS scheme, leaving the shared page in the light default.
+    // dark OS scheme, leaving the shared page in light.
     await selectTheme(page.getByRole('dialog', { name: '设置' }).getByRole('button', { name: '浅色' }), 'light')
     await expect.poll(async () => (await readState()).attr, { timeout: 5_000 }).toBe(false)
     expect((await readState()).faviconPaths).toEqual(['/favicon-dark.svg'])

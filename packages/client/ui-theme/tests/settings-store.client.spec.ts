@@ -1,11 +1,12 @@
 /** Appearance and font-size row stores: snapshot-mirror actions and the revision guards. */
 import { describe, expect, it } from 'vitest'
 import { createAppearanceRowStore, createFontRowStore } from '../src/client/settings-store.ts'
+import { DEFAULT_PREFERENCE } from '../src/theme-settings.ts'
 
 describe('createAppearanceRowStore', () => {
-  it('init shape: system preference with revision at -1', () => {
+  it('init shape: default preference with revision at -1', () => {
     const store = createAppearanceRowStore().create()
-    expect(store.getSnapshot()).toEqual({ preference: 'system', revision: -1 })
+    expect(store.getSnapshot()).toEqual({ preference: DEFAULT_PREFERENCE, revision: -1 })
   })
 
   it('sync mirrors the preference and advances the revision', () => {

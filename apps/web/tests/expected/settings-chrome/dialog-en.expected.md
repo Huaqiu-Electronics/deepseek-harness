@@ -13,8 +13,8 @@
   - button "English"
   - text: Appearance
   - button "Light"
-  - button "Dark"
-  - button "System" [pressed]
+  - button "Dark" [pressed]
+  - button "System"
   - text: Font size Only affects conversation content 14
   - button "Increase font size"
   - button "Decrease font size"
