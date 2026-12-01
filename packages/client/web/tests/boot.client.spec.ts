@@ -6,7 +6,7 @@ import type {
   WebBootEntry,
 } from '@deepseek-ai/dsh-client-modules/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AppWebEntry } from '../src/boot.ts'
+import { AppWebEntry, HOST_SHELL_SERVICE } from '../src/boot.ts'
 
 const MODULES_ID = '@deepseek-ai/dsh-client-modules'
 const REQUIRED_ID = '@deepseek-ai/dsh-client-ui-chat'
@@ -335,4 +335,30 @@ it('draws the shared boot page before Host injections and resumes without replac
     await entry.dispose()
     vi.unstubAllGlobals()
   }
+})
+
+describe('host shell fact', () => {
+  it.each([undefined, 'desktop'] as const)('publishes %s before plugins mount', async (shell) => {
+    const container = document.createElement('div')
+    document.body.append(container)
+    const target = installFacade()
+    const seen: unknown[] = []
+    win.__DSH_BOOT__ = {
+      rev: 'graph',
+      entries: [{ id: REQUIRED_ID, url: '/required.js', rev: '1' }],
+      batches: [{ phase: 'application', url: '/application.js', rev: '1', entries: [REQUIRED_ID] }],
+    }
+    const seams = {
+      loadBundle: async () => {
+        target.load({ id: REQUIRED_ID, factory: () => ({ apply: (ctx: Context) => { seen.push(ctx.get(HOST_SHELL_SERVICE)) } }) })
+      },
+    }
+    const entry = shell === undefined ? new AppWebEntry(container, seams) : new AppWebEntry(container, seams, shell)
+    try {
+      await entry.run()
+      expect(seen).toEqual([shell ?? 'web'])
+    } finally {
+      await entry.dispose()
+    }
+  })
 })

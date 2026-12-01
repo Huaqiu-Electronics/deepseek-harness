@@ -19,10 +19,24 @@ import './base.css'
 /** Module transport hook replaced by jsdom tests. */
 export type BootSeams = Pick<ClientModuleCreateOptions, 'loadBundle' | 'resolveAsset'>
 
+/**
+ * Which UI shell is drawing this bundle.
+ *
+ * DSH Web and the Electron renderer run the same bundle, so only the embedding
+ * composition can answer this. It is published as the `hostShell` service
+ * before any plugin mounts; plugins read it through their host-context helper
+ * instead of inspecting globals.
+ */
+export type WebShell = 'desktop' | 'web'
+
+/** Cordis service key carrying {@link WebShell}. */
+export const HOST_SHELL_SERVICE = 'hostShell'
+
 /** Browser boot entry consumed by `apps/web`. */
 export class AppWebEntry {
   private readonly container: HTMLElement
   private readonly seams: BootSeams | undefined
+  private readonly shell: WebShell
   private readonly page: BootPage
   private ctx: Context | undefined
   private stopDragRecall: (() => void) | undefined
@@ -33,10 +47,12 @@ export class AppWebEntry {
    * Draw the boot page; {@link run} starts the loader.
    * @param container - Application mount point.
    * @param seams - Optional module transport replacement.
+   * @param shell - Shell hosting the bundle; the Electron renderer passes `desktop`.
    */
-  constructor(container: HTMLElement, seams?: BootSeams) {
+  constructor(container: HTMLElement, seams?: BootSeams, shell: WebShell = 'web') {
     this.container = container
     this.seams = seams
+    this.shell = shell
     this.page = new BootPage(container)
   }
 
@@ -82,6 +98,9 @@ export class AppWebEntry {
       const prefetching = this.prefetchImmediateTier()
       const ctx = new Context()
       this.ctx = ctx
+      // Before any row mounts: a plugin must not guess from a global or a URL
+      // whether the Electron renderer or a browser is drawing it.
+      ctx.provide(HOST_SHELL_SERVICE, this.shell)
       this.page.setTotal(this.manifest.plugins.length)
       await prefetching
       await bootClient({
