@@ -67,6 +67,7 @@ import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
+import { externalHandoff } from './embedded-navigation.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
@@ -384,6 +385,23 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
       if (['http:', 'https:'].includes(destination.protocol)) void shell.openExternal(url)
     }
   })
+  // A frame the application document opens for a third party is a page this shell
+  // cannot vouch for. The Huaqiu order tab frames `hqpcb.com` and its "next" step
+  // navigates to `smt.hqchip.com`, which refuses to be framed by us at all
+  // (`frame-ancestors`), so the pane would stay blank behind a console error.
+  // Those destinations are finished in the system browser instead: nothing on the
+  // server changes, no policy is loosened, and the pane keeps the page it had.
+  // The URL carries the ordering token, so it is handed over and never logged.
+  const handoffFrame = (navigation: { readonly url: string; readonly isMainFrame: boolean; preventDefault: () => void }): void => {
+    if (navigation.isMainFrame) return
+    const target = externalHandoff(navigation.url)
+    if (target === undefined) return
+    navigation.preventDefault()
+    // One attempt only: a launch failure must not stack a second browser window.
+    void shell.openExternal(target).catch(() => {})
+  }
+  window.webContents.on('will-frame-navigate', handoffFrame)
+  window.webContents.on('will-redirect', handoffFrame)
   return window
 }
 

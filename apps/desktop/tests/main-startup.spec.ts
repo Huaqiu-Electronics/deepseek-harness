@@ -15,6 +15,7 @@ import { en, zh } from '../src/locale.ts'
 import { DesktopUpdatePreparationError } from '../src/update-error.ts'
 import { writeCrashReport } from '../src/crash-report.ts'
 import { runOperationReportJob } from '../src/operation-report-job.ts'
+import { resolveDesktopIdentityDirectory } from '../src/electron-identity.ts'
 
 type InvokeEvent = { sender?: unknown; senderFrame: { url: string } }
 type InvokeHandler = (event: InvokeEvent, ...args: unknown[]) => unknown
@@ -175,7 +176,13 @@ const harness = await vi.hoisted(async () => {
       readonly onPluginOperation?: ConstructorParameters<typeof DesktopHostProcess>[9],
     ) { hosts.push(this) }
   }
+  // `setPath` is how the product claims its own profile: the packaged entry point
+  // repoints `userData`/`sessionData` before anything reads the default profile,
+  // so the fake has to remember the override the way Electron does. The map is
+  // exposed so each case can start from the default paths again.
+  const pathOverrides = new Map<string, string>()
   const app = Object.assign(new EventEmitter(), {
+    pathOverrides,
     isPackaged: true,
     name: 'Desktop test',
     whenReady: () => Promise.resolve(),
@@ -185,6 +192,7 @@ const harness = await vi.hoisted(async () => {
     getAppPath: (): string => 'desktop-test-app',
     setAppLogsPath: vi.fn(),
     getPath: vi.fn<(name: string) => string>(),
+    setPath: vi.fn<(name: string, value: string) => void>((name, value) => { pathOverrides.set(name, value) }),
     setAboutPanelOptions: vi.fn<(options: Electron.AboutPanelOptionsOptions) => void>(),
     requestSingleInstanceLock: () => true,
     setAsDefaultProtocolClient: vi.fn(),
@@ -459,7 +467,15 @@ beforeEach(() => {
   harness.reset()
   const userData = mkdtempSync(join(tmpdir(), 'dsh-main-user-data-'))
   onTestFinished(() => { rmSync(userData, { recursive: true, force: true }) })
-  harness.app.getPath.mockImplementation(name => name === 'userData' ? userData : join(userData, `desktop-test-${name}`))
+  harness.app.pathOverrides.clear()
+  // The packaged product owns its profile (`appData/@huaqiu/dsh-desktop`), so the
+  // fake's default `userData` is that directory: a case that seeds settings
+  // before `main()` writes exactly where the boot will read them.
+  const appData = join(userData, 'desktop-test-appData')
+  harness.app.getPath.mockImplementation(name => harness.app.pathOverrides.get(name)
+    ?? (name === 'appData' ? appData
+      : name === 'userData' ? resolveDesktopIdentityDirectory(appData)
+        : join(userData, `desktop-test-${name}`)))
   vi.mocked(writeCrashReport).mockResolvedValue(join(harness.app.getPath('logs'), 'crash-test.log'))
   harness.dialog.showMessageBox.mockImplementation((options: { title?: string }) => {
     if (options.title !== en.startupFailed && options.title !== zh.startupFailed) return Promise.resolve({ response: 1 })
@@ -1527,6 +1543,33 @@ describe('desktop main startup', () => {
     const internal = { preventDefault: vi.fn() }
     window.webContents.emit('will-navigate', internal, 'dsh-app://app/session/task-1')
     expect(internal.preventDefault).not.toHaveBeenCalled()
+    expect(harness.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('finishes a framed order step in the system browser instead of a blank pane', async () => {
+    await readyForUpdate()
+    const window = harness.windows[0]!
+    // The step `smt.hqchip.com` refuses to be framed by us, reached from inside the
+    // embedded order page: it must leave the app, or the pane stays white.
+    const destination = 'https://smt.hqchip.com/bom/index?bomId=1312480975703244846&id=1312480975715827811&type=6&from=2&token=ec4e520a-b35e-5467-928b-ea8530e502dd-6b0da69e'
+    const step = { preventDefault: vi.fn(), isMainFrame: false, url: destination }
+    window.webContents.emit('will-frame-navigate', step)
+    expect(step.preventDefault).toHaveBeenCalledOnce()
+    expect(harness.openExternal).toHaveBeenCalledExactlyOnceWith(destination)
+    harness.openExternal.mockClear()
+    const redirected = { preventDefault: vi.fn(), isMainFrame: false, url: destination }
+    window.webContents.emit('will-redirect', redirected)
+    expect(redirected.preventDefault).toHaveBeenCalledOnce()
+    expect(harness.openExternal).toHaveBeenCalledExactlyOnceWith(destination)
+    harness.openExternal.mockClear()
+    // The framed order page itself keeps rendering, and the application's own
+    // main frame is left alone: it already finishes its own navigations.
+    const orderPage = { preventDefault: vi.fn(), isMainFrame: false, url: 'https://www.hqpcb.com/mycenter/orders/smt/quote?id=1312481190283841542&source=bom' }
+    window.webContents.emit('will-frame-navigate', orderPage)
+    const topLevel = { preventDefault: vi.fn(), isMainFrame: true, url: destination }
+    window.webContents.emit('will-frame-navigate', topLevel)
+    expect(orderPage.preventDefault).not.toHaveBeenCalled()
+    expect(topLevel.preventDefault).not.toHaveBeenCalled()
     expect(harness.openExternal).not.toHaveBeenCalled()
   })
 
@@ -2796,7 +2839,11 @@ describe('desktop main startup', () => {
         profilePatchBackup: 'desktop-test-profile/cordis.patch.yml.bak-1789555200000', homePatch: 'unchanged',
       })
     } else {
-      expect(console.info).not.toHaveBeenCalled()
+      // The packaged boot announces the profile it claimed once; nothing else may
+      // reach the console on a path that did not recover a profile.
+      const reported = vi.mocked(console.info).mock.calls
+        .filter(call => !String(call[0]).startsWith('desktop identity:'))
+      expect(reported).toEqual([])
     }
     expect(harness.dialog.showMessageBox).toHaveBeenCalledOnce()
     expect(harness.windows[0]!.urls).toEqual(['dsh-app://app/'])
