@@ -48,6 +48,9 @@ async function bench(collapsed = false, track?: TrackProductEvent) {
     selectPanel: vi.fn((activePanelId: MainPanelId | null) => { runtime.panelInfo.set({ activePanelId }) }),
     openRightbar: vi.fn(),
     closeRightbar: vi.fn(),
+    reservations: { getSnapshot: () => [], subscribe: () => () => {} },
+    insets: { getSnapshot: () => ({ left: 0, right: 0, top: 0, bottom: 0 }), subscribe: () => () => {} },
+    reserve: vi.fn(() => () => {}),
   } satisfies ILayout
   await runtime.mount({
     inject: ['slots'],

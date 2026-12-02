@@ -13,18 +13,50 @@ import {
  * Transient layout preferences. Responsive concessions never rewrite widths;
  * the right panel's expanded state belongs to its occupant.
  */
+/** Edges a plugin may reserve space on, in frame coordinates. */
+export type LayoutEdge = 'left' | 'right' | 'top' | 'bottom'
+
+/** A runtime space request from one plugin. Never persisted. */
+export interface LayoutReservation {
+  /** Identifies the requesting plugin; one owner may hold several edges. */
+  owner: string
+  edge: LayoutEdge
+  size: number
+}
+
+/** An owned reservation with the token its disposer must present to release it. */
+interface StoredReservation extends LayoutReservation {
+  token: number
+}
+
+/** Aggregated space the frame must leave free for plugin surfaces. */
+export interface LayoutInsets {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
 type LayoutState = {
   panelInfo: {
     /** Null selects the Conversation; global panels keep the current Session intact. */
     activePanelId: MainPanelId | null
   }
   layoutInfo: LayoutInfo
+  /** Keyed by `${edge}:${owner}`; one owner/edge pair holds one record. */
+  reservations: Record<string, StoredReservation>
+  /** Stable projection for observable consumers; rebuilt only on reservation change. */
+  reservationList: readonly LayoutReservation[]
 }
 
 type LayoutInfo = {
   sidebar: number
   /** Last positive frame measurement; window width bootstraps the first render. */
   viewportWidth: number
+  /** False until the frame's own ResizeObserver has reported a measurement. */
+  frameMeasured: boolean
+  /** Summed plugin reservations, by edge. */
+  insets: LayoutInsets
   narrowExpanded: boolean
   /**
    * Saved right panel width in px, or null before its first opening. Resizing
@@ -64,6 +96,20 @@ type LayoutActions = {
   setRightbar: (draft: LayoutState, px: number) => void
   openRightbar: (draft: LayoutState, track: boolean, fullscreen: boolean) => void
   closeRightbar: (draft: LayoutState) => void
+  setReservation: (draft: LayoutState, key: string, reservation: StoredReservation) => void
+  removeReservation: (draft: LayoutState, key: string, token: number) => void
+}
+
+/** Rebuild both derived projections after any reservation change. */
+function projectReservations(d: LayoutState): void {
+  const insets: LayoutInsets = { left: 0, right: 0, top: 0, bottom: 0 }
+  const list: LayoutReservation[] = []
+  for (const { owner, edge, size } of Object.values(d.reservations)) {
+    insets[edge] += size
+    list.push({ owner, edge, size })
+  }
+  d.layoutInfo.insets = insets
+  d.reservationList = list
 }
 
 /**
@@ -82,6 +128,8 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
       layoutInfo: {
         sidebar: SIDEBAR_DEFAULT,
         viewportWidth: window.innerWidth,
+        frameMeasured: false,
+        insets: { left: 0, right: 0, top: 0, bottom: 0 },
         narrowExpanded: false,
         rightbar: null,
         rightbarShown: false,
@@ -89,6 +137,8 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
         rightbarFullscreen: false,
         rightbarInstant: false,
       },
+      reservations: {},
+      reservationList: [],
     }),
     actions: {
       selectPanel: (d, panelId: MainPanelId | null) => {
@@ -114,6 +164,9 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
       // Crossing the breakpoint in either direction drops the override: the
       // narrow default is auto-collapsed, the wide state is the preference.
       setViewportWidth: (d, width: number) => {
+        // The first report marks the window-width bootstrap as replaced. Later
+        // reports keep the mark, so reservations are never subtracted twice.
+        d.layoutInfo.frameMeasured = true
         if (d.layoutInfo.viewportWidth === width) return
         d.layoutInfo.rightbarInstant = false
         if ((d.layoutInfo.viewportWidth < SIDEBAR_AUTO_COLLAPSE) !== (width < SIDEBAR_AUTO_COLLAPSE)
@@ -141,6 +194,17 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
         d.layoutInfo.rightbarShown = false
         d.layoutInfo.rightbarTrack = false
         d.layoutInfo.rightbarFullscreen = false
+      },
+      // Re-registering an owner/edge replaces its record. The token guards
+      // against a stale disposer removing a newer registration.
+      setReservation: (d, key, reservation) => {
+        d.reservations[key] = reservation
+        projectReservations(d)
+      },
+      removeReservation: (d, key, token) => {
+        if (d.reservations[key]?.token !== token) return
+        delete d.reservations[key]
+        projectReservations(d)
       },
     },
   })

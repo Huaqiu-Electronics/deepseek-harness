@@ -13,6 +13,8 @@ function fakePanels(): PanelActions {
     setRightbar: vi.fn(),
     openRightbar: vi.fn(),
     closeRightbar: vi.fn(),
+    setReservation: vi.fn(),
+    removeReservation: vi.fn(),
   }
 }
 
@@ -101,5 +103,85 @@ describe('LayoutController', () => {
     service.dispose()
     expect(pending.aborted).toBe(true)
     service.dispose()
+  })
+})
+
+function reservationSource(initial: { reservations: readonly import('../src/client/service.ts').LayoutReservation[]; insets: import('../src/client/service.ts').LayoutInsets } = {
+  reservations: [], insets: { left: 0, right: 0, top: 0, bottom: 0 },
+}) {
+  let snapshot = initial
+  const listeners = new Set<() => void>()
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    set: (next: typeof snapshot) => { snapshot = next; for (const listener of listeners) listener() },
+  }
+}
+
+function controllerWithReservationSource() {
+  const panels = fakePanels()
+  const source = reservationSource()
+  const service = new LayoutController(panels, () => true, createSnapshotStore({ activePanelId: null }), source)
+  return { panels, source, service }
+}
+
+describe('LayoutController reservations', () => {
+  it('reserves by owner and edge, then releases with the matching token', () => {
+    const { panels, service } = controllerWithReservationSource()
+    const release = service.reserve({ owner: 'engineering-workbench', edge: 'right', size: 54 })
+    expect(panels.setReservation).toHaveBeenCalledWith('right:engineering-workbench', {
+      owner: 'engineering-workbench', edge: 'right', size: 54, token: 1,
+    })
+    release()
+    expect(panels.removeReservation).toHaveBeenCalledWith('right:engineering-workbench', 1)
+    release()
+    expect(panels.removeReservation).toHaveBeenCalledTimes(1)
+  })
+
+  it('replaces a same-owner/edge reservation without letting a stale disposer remove it', () => {
+    const { panels, service } = controllerWithReservationSource()
+    const old = service.reserve({ owner: 'a', edge: 'right', size: 20 })
+    const current = service.reserve({ owner: 'a', edge: 'right', size: 30 })
+    service.reserve({ owner: 'b', edge: 'right', size: 10 })
+    old()
+    expect(panels.removeReservation).not.toHaveBeenCalled()
+    current()
+    expect(panels.removeReservation).toHaveBeenCalledWith('right:a', 2)
+  })
+
+  it('rejects invalid owners, edges and sizes before writing layout state', () => {
+    const { panels, service } = controllerWithReservationSource()
+    expect(() => { service.reserve({ owner: '', edge: 'right', size: 10 }) }).toThrow(TypeError)
+    expect(() => { service.reserve({ owner: 'a', edge: 'corner' as never, size: 10 }) }).toThrow(TypeError)
+    expect(() => { service.reserve({ owner: 'a', edge: 'right', size: -1 }) }).toThrow(RangeError)
+    expect(() => { service.reserve({ owner: 'a', edge: 'right', size: Number.NaN }) }).toThrow(RangeError)
+    expect(() => { service.reserve({ owner: 'a', edge: 'right', size: Infinity }) }).toThrow(RangeError)
+    expect(panels.setReservation).not.toHaveBeenCalled()
+  })
+
+  it('releases every held reservation when the layout owner unloads', () => {
+    const { panels, service } = controllerWithReservationSource()
+    service.reserve({ owner: 'a', edge: 'left', size: 10 })
+    service.reserve({ owner: 'b', edge: 'right', size: 20 })
+    service.dispose()
+    expect(panels.removeReservation).toHaveBeenCalledWith('left:a', 1)
+    expect(panels.removeReservation).toHaveBeenCalledWith('right:b', 2)
+  })
+
+  it('projects the store slices through stable observables', () => {
+    const { source, service } = controllerWithReservationSource()
+    const reservations = [{ owner: 'a', edge: 'right' as const, size: 10 }]
+    const insets = { left: 0, right: 10, top: 0, bottom: 0 }
+    const first = vi.fn()
+    const second = vi.fn()
+    const off = service.reservations.subscribe(first)
+    service.insets.subscribe(second)
+    expect(service.reservations.getSnapshot()).toEqual([])
+    source.set({ reservations, insets })
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(second).toHaveBeenCalledTimes(1)
+    expect(service.reservations.getSnapshot()).toBe(reservations)
+    expect(service.insets.getSnapshot()).toBe(insets)
+    off()
   })
 })

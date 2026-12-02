@@ -15,6 +15,8 @@ describe('createLayoutStore', () => {
       layoutInfo: {
         sidebar: 280,
         viewportWidth: 1920,
+        frameMeasured: false,
+        insets: { left: 0, right: 0, top: 0, bottom: 0 },
         narrowExpanded: false,
         rightbar: null,
         rightbarShown: false,
@@ -22,6 +24,8 @@ describe('createLayoutStore', () => {
         rightbarFullscreen: false,
         rightbarInstant: false,
       },
+      reservations: {},
+      reservationList: [],
     })
   })
 
@@ -279,7 +283,9 @@ describe('right panel instant geometry', () => {
     actions.closeRightbar()
     const closed = store.getSnapshot()
     actions.setViewportWidth(closed.layoutInfo.viewportWidth)
-    expect(store.getSnapshot()).toBe(closed)
+    // A first measurement marks the bootstrap as replaced; it still must not
+    // clear the fullscreen-exit marker.
+    expect(store.getSnapshot().layoutInfo.rightbarInstant).toBe(closed.layoutInfo.rightbarInstant)
   })
 
   it.each([true, false])('clears the exit marker on a fresh opening with fullscreen=%s', (fullscreen) => {
@@ -306,5 +312,41 @@ describe('drawer navigation', () => {
     actions.toggleSidebar()
     actions.selectPanel(null)
     expect(store.getSnapshot().layoutInfo.narrowExpanded).toBe(true)
+  })
+})
+
+describe('layout reservations', () => {
+  it('aggregates reservations by edge and keeps owners independent', () => {
+    const { store, actions } = createLayoutStore().create()
+    actions.setReservation('right:a', { owner: 'a', edge: 'right', size: 54, token: 1 })
+    actions.setReservation('right:b', { owner: 'b', edge: 'right', size: 16, token: 2 })
+    actions.setReservation('top:a', { owner: 'a', edge: 'top', size: 8, token: 3 })
+    expect(store.getSnapshot().layoutInfo.insets).toEqual({ left: 0, right: 70, top: 8, bottom: 0 })
+    expect(store.getSnapshot().reservationList).toEqual([
+      { owner: 'a', edge: 'right', size: 54 },
+      { owner: 'b', edge: 'right', size: 16 },
+      { owner: 'a', edge: 'top', size: 8 },
+    ])
+  })
+
+  it('replaces a record by key and ignores a stale-token removal', () => {
+    const { store, actions } = createLayoutStore().create()
+    actions.setReservation('right:a', { owner: 'a', edge: 'right', size: 54, token: 1 })
+    actions.setReservation('right:a', { owner: 'a', edge: 'right', size: 20, token: 2 })
+    actions.removeReservation('right:a', 1)
+    expect(store.getSnapshot().layoutInfo.insets.right).toBe(20)
+    actions.removeReservation('right:a', 2)
+    expect(store.getSnapshot().layoutInfo.insets.right).toBe(0)
+    expect(store.getSnapshot().reservationList).toEqual([])
+  })
+
+  it('notifies subscribers when a reservation changes or is released', () => {
+    const { store, actions } = createLayoutStore().create()
+    const listener = vi.fn()
+    const off = store.subscribe(listener)
+    actions.setReservation('left:a', { owner: 'a', edge: 'left', size: 30, token: 1 })
+    actions.removeReservation('left:a', 1)
+    expect(listener).toHaveBeenCalledTimes(2)
+    off()
   })
 })

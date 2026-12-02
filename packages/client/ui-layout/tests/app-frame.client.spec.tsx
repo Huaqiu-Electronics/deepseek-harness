@@ -797,3 +797,32 @@ describe('sidebar drawer', () => {
     expect(tracks(frame)).toEqual([0, 0])
   })
 })
+
+describe('frame reservations', () => {
+  it('leaves reserved space out of the frame and publishes the measured width', () => {
+    frameWidth = 1920
+    const { frame, instance } = mountFrame(1920)
+    expect(frame.style.getPropertyValue('--dsh-frame-width')).toBe('1920px')
+    act(() => { instance.actions.setReservation('right:engineering', { owner: 'engineering', edge: 'right', size: 54, token: 1 }) })
+    expect(frame.style.marginInlineEnd).toBe('54px')
+    // The measured width is the frame's own box; the observer reports the new
+    // box after the reservation, so the store must not subtract it twice.
+    expect(frame.style.getPropertyValue('--dsh-frame-width')).toBe('1920px')
+    resize(1866)
+    expect(frame.style.getPropertyValue('--dsh-frame-width')).toBe('1866px')
+    act(() => { instance.actions.removeReservation('right:engineering', 1) })
+    expect(frame.style.marginInlineEnd).toBe('')
+  })
+
+  it('applies top and bottom reservations without changing the column solve', () => {
+    frameWidth = 1200
+    const { frame, instance } = mountFrame(1200)
+    const before = tracks(frame)
+    act(() => { instance.actions.setReservation('top:a', { owner: 'a', edge: 'top', size: 12, token: 1 }) })
+    act(() => { instance.actions.setReservation('bottom:b', { owner: 'b', edge: 'bottom', size: 8, token: 2 }) })
+    expect(frame.style.marginBlockStart).toBe('12px')
+    expect(frame.style.marginBlockEnd).toBe('8px')
+    expect(frame.style.height).toBe('calc(100% - 20px)')
+    expect(tracks(frame)).toEqual(before)
+  })
+})

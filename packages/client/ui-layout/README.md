@@ -37,6 +37,11 @@ Global panels occupy the root-scoped `main` keyed slot; `conversation` is the re
 
 The single root-scoped `shell.bottom` slot spans the full width below the three columns. Its occupant controls its own height and visibility; the columns shrink by that height, and empty content reserves no space. Main-panel navigation preserves the bottom component. Column resize handles stop above it, while `shell.overlay` covers the whole frame. The default composition leaves this slot empty.
 
+<a id="layout-reservations"></a>
+### Layout reservations
+
+Plugins declare space with `ctx.layout.reserve({ owner, edge, size })`; the returned disposer releases it. DSH aggregates reservations by edge, leaves that space out of the frame, and publishes the frame's measured width as `--dsh-frame-width`. The right panel's fullscreen presentation consumes the variable, so it covers the frame rather than the window. Reservations are runtime-only, keyed by owner and edge — re-registering a pair replaces its size — and unwind with the caller's `ctx.effect` or the layout service. `ctx.layout.reservations` and `ctx.layout.insets` expose the live projections. Plugins must not resize the frame with CSS. The optional `__DSH_LAYOUT_RESERVATIONS__` page bridge seeds the same API for embedders and e2e fixtures.
+
 <a id="window-chrome-seat"></a>
 ### Window-chrome seat
 

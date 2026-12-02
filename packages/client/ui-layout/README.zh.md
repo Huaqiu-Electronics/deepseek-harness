@@ -37,6 +37,11 @@ kind: "package-reference"
 
 root 作用域的单一 `shell.bottom` slot 横跨三列下方的整行。占用方控制自身高度与显隐；三列按该高度缩短，空内容不预留空间。切换主面板时保留底部组件。列宽拖拽手柄止于底部内容上方，`shell.overlay` 仍覆盖整个框架。默认组合不占用此 slot。
 
+<a id="layout-reservations"></a>
+### 布局预留
+
+插件通过 `ctx.layout.reserve({ owner, edge, size })` 声明所需空间，返回的 dispose 函数释放预留。DSH 按边汇总预留、从框架中扣除相应空间，并将框架的实测宽度发布为 `--dsh-frame-width`。右侧面板的全屏呈现读取该变量，因此覆盖的是框架而不是窗口。预留仅存在于运行时，按 owner 与 edge 记键——同一组合再次注册会替换尺寸——并随调用方的 `ctx.effect` 或布局服务一同释放。`ctx.layout.reservations` 与 `ctx.layout.insets` 暴露实时投影。插件不得通过 CSS 改变框架几何。可选的 `__DSH_LAYOUT_RESERVATIONS__` 页面桥接让嵌入方与 e2e fixture 通过同一 API 预置预留。
+
 <a id="window-chrome-seat"></a>
 ### 窗口 chrome 座
 

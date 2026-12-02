@@ -18,6 +18,11 @@ describe('SidebarRight.module.css', () => {
       + String.raw`\.panel\[data-sidebar-right-open\] ${host}[^{}]*\{\s*transition: none;\s*}`))
   })
 
+  it('sizes Windows fullscreen against the frame, not the viewport', () => {
+    expect(css).toMatch(new RegExp(String.raw`:global\(\[data-windows-titlebar\]\) \.panel\[data-sidebar-right-panel='fullscreen'\]\s*\{`
+      + String.raw`\s*max-width: calc\(var\(--dsh-frame-width, 100vw\) - var\(--dsh-windows-sidebar-width, 0px\)\);\s*}`))
+  })
+
   it('draws the reveal glow inside a docked pane above sticky code banners, and outside a floating panel over its own shadow', () => {
     const pane = String.raw`\.panel :global\(\[data-dockkit-pane\]\[data-sidebar-right-flash\]\)`
     const float = String.raw`\.panel :global\(\[data-dockkit-float\]\[data-sidebar-right-flash\]\)`

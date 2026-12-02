@@ -28,7 +28,7 @@ import { ThemePresenter } from './theme-presenter.ts'
 // OwnerShare contracts below are the render-side halves registrants compose
 // against; the frame components and the store factory are package-internal.
 export { LayoutController } from './service.ts'
-export type { ILayout, MainPanelId, PanelInfo } from './service.ts'
+export type { ILayout, LayoutEdge, LayoutInsets, LayoutReservation, MainPanelId, PanelInfo } from './service.ts'
 
 /** Selector hook over root-scoped panel selection. */
 export type UsePanelInfo = SnapshotSelectorHook<PanelInfo>
@@ -185,8 +185,26 @@ export function apply(ctx: ClientContext): void {
       getSnapshot: () => instance.getSnapshot().panelInfo,
       subscribe: listener => instance.subscribe(listener),
     }
+    const reservationSource = {
+      getSnapshot: () => {
+        const snapshot = instance.getSnapshot()
+        return { reservations: snapshot.reservationList, insets: snapshot.layoutInfo.insets }
+      },
+      subscribe: (listener: () => void) => instance.subscribe(listener),
+    }
     const layout = new LayoutController(instance.actions, id =>
-      ctx.slots.entries('main').some(entry => entry.options.key === id), panelInfo)
+      ctx.slots.entries('main').some(entry => entry.options.key === id), panelInfo, reservationSource)
+    // Optional page bridge, mirroring the other DSH config globals: an embedder
+    // or e2e fixture may seed runtime reservations by calling the same API a
+    // plugin uses. Nothing is persisted and no geometry is reconstructed here.
+    const seeded = (globalThis as { __DSH_LAYOUT_RESERVATIONS__?: unknown }).__DSH_LAYOUT_RESERVATIONS__
+    if (Array.isArray(seeded)) {
+      for (const entry of seeded) {
+        if (entry !== null && typeof entry === 'object') {
+          try { layout.reserve(entry as import('./service.ts').LayoutReservation) } catch { /* invalid entries are ignored */ }
+        }
+      }
+    }
     const disposePanelInfo = ctx.slots.provideRoot({ hooks: { panelInfo: layout.panelInfo } })
     const disposeService = ctx.reflect.provide('layout', layout)
     const disposeRegistration = ctx.slots.register({

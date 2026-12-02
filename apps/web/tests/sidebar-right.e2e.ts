@@ -1433,4 +1433,89 @@ describe('web e2e: shipped right Sidebar', () => {
       }
     }, 120_000)
   })
+
+  /**
+   * A runtime reservation is seeded through the same optional page bridge an
+   * embedder uses, so the frame is narrower than the viewport without any CSS
+   * mutation from a plugin. Fullscreen must cover that frame, not the window.
+   */
+  describe('with a reserved right strip', () => {
+    it('covers the reserved frame in fullscreen and restores normal geometry', async () => {
+      const reserved = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: 'en-US', timezoneId: 'Asia/Shanghai' })
+      onTestFailed(() => saveFailureShot(reserved, 'web-e2e-sidebar-right-reserved-fullscreen'))
+      const reservedTripwire = watchConsole(reserved)
+      try {
+        // The optional page bridge seeds the same API a plugin uses, so the
+        // frame is narrower without any CSS mutation from the fixture.
+        await reserved.addInitScript(() => {
+          ;(globalThis as { __DSH_LAYOUT_RESERVATIONS__?: unknown[] }).__DSH_LAYOUT_RESERVATIONS__ = [
+            { owner: 'e2e-rail', edge: 'right', size: 54 },
+          ]
+        })
+        await reserved.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+        await reserved.waitForSelector('[class*="frame"]', { timeout: 30_000 })
+        await connectFreshWorkspace(reserved, scaffold.workspaceCwd)
+        await resetSidebar(reserved)
+
+        const frame = reserved.locator('[class*="frame"]').first()
+        const column = reserved.locator('[data-rightbar-col]')
+        const panel = column.locator('[data-sidebar-right-panel]')
+        const frameWidth = await frame.evaluate(node => Number.parseFloat(getComputedStyle(node).getPropertyValue('--dsh-frame-width')))
+        expect(frameWidth).toBe(1680 - 54)
+        expect(await width(frame)).toBe(frameWidth)
+
+        await column.locator('[data-sidebar-right-mode="fullscreen"]').click()
+        await expect.poll(async () => await panel.getAttribute('data-sidebar-right-panel')).toBe('fullscreen')
+        await expect.poll(async () => await panel.boundingBox()).toEqual({ x: 0, y: 0, width: frameWidth, height: 1000 })
+
+        await column.locator('[data-sidebar-right-mode="push"]').click()
+        await expect.poll(async () => await panel.getAttribute('data-sidebar-right-panel')).toBe('push')
+        expect(await width(frame)).toBe(frameWidth)
+        expect((await panel.boundingBox())?.x).toBeGreaterThan(0)
+        expect(reservedTripwire.pageErrors).toEqual([])
+      } finally {
+        await reserved.close()
+      }
+    }, 180_000)
+
+    it('keeps an expanded native-caption sidebar uncovered', async () => {
+      const windows = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: 'en-US', timezoneId: 'Asia/Shanghai' })
+      onTestFailed(() => saveFailureShot(windows, 'web-e2e-sidebar-right-reserved-windows'))
+      const windowsTripwire = watchConsole(windows)
+      try {
+        await windows.addInitScript(() => {
+          ;(globalThis as { __DSH_LAYOUT_RESERVATIONS__?: unknown[] }).__DSH_LAYOUT_RESERVATIONS__ = [
+            { owner: 'e2e-rail', edge: 'right', size: 54 },
+          ]
+        })
+        await windows.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+        await windows.waitForSelector('[class*="frame"]', { timeout: 30_000 })
+        await connectFreshWorkspace(windows, scaffold.workspaceCwd)
+        await resetSidebar(windows)
+        // The marker belongs to the desktop preload; set it after load and
+        // nudge a resize so the frame re-reads its platform presentation.
+        await windows.evaluate(() => {
+          document.documentElement.setAttribute('data-windows-titlebar', '')
+          document.documentElement.style.setProperty('--dsh-windows-titlebar-height', '40px')
+        })
+        await windows.setViewportSize({ width: 1681, height: 1000 })
+        await windows.setViewportSize({ width: 1680, height: 1000 })
+
+        const sidebar = windows.locator('[class*="sidebarCol"]').first()
+        const sidebarBox = await sidebar.boundingBox()
+        if (sidebarBox === null) throw new Error('left sidebar is not rendered')
+        const column = windows.locator('[data-rightbar-col]')
+        const panel = column.locator('[data-sidebar-right-panel]')
+        await column.locator('[data-sidebar-right-mode="fullscreen"]').click()
+        await expect.poll(async () => await panel.getAttribute('data-sidebar-right-panel')).toBe('fullscreen')
+        const box = await panel.boundingBox()
+        if (box === null) throw new Error('fullscreen panel is not rendered')
+        expect(box.x).toBeCloseTo(sidebarBox.x + sidebarBox.width, 0)
+        expect(box.x + box.width).toBeCloseTo(1680 - 54, 0)
+        expect(windowsTripwire.pageErrors).toEqual([])
+      } finally {
+        await windows.close()
+      }
+    }, 180_000)
+  })
 })

@@ -138,6 +138,12 @@ export function AppFrame({
   const layoutInfo = useStore(state => state.layoutInfo)
   const frameRef = useRef<HTMLDivElement | null>(null)
   const viewport = layoutInfo.viewportWidth
+  const insets = layoutInfo.insets
+  // Before the first measurement `viewport` is the window width; subtract the
+  // inline reservations so the published variable never overstates the frame.
+  // After measurement the ResizeObserver reports the frame itself, so the
+  // reservations must not be subtracted a second time.
+  const frameWidth = layoutInfo.frameMeasured ? viewport : Math.max(0, viewport - insets.left - insets.right)
   const foldedLandscape = useFoldedLandscape(matches => matches)
 
   // Track the frame's own box (not the window): rAF-throttled ResizeObserver.
@@ -292,6 +298,15 @@ export function AppFrame({
       style={{
         ...(windowsTitlebar
           ? { '--dsh-windows-sidebar-width': `${cols.sidebar}px` } : {}),
+        ...(insets.left ? { marginInlineStart: `${insets.left}px` } : {}),
+        ...(insets.right ? { marginInlineEnd: `${insets.right}px` } : {}),
+        ...(insets.top || insets.bottom
+          ? {
+            marginBlockStart: `${insets.top}px`,
+            marginBlockEnd: `${insets.bottom}px`,
+            height: `calc(100% - ${insets.top + insets.bottom}px)`,
+          } : {}),
+        ...{ '--dsh-frame-width': `${frameWidth}px` },
         gridTemplateColumns:
           `${cols.sidebar}px minmax(${cols.rightbar === 0 ? 0 : CENTER_MIN}px, 1fr) minmax(0px, ${rightbarMax}px)`,
       }}

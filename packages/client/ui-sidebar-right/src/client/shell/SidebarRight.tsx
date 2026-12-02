@@ -339,8 +339,11 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
     <div
       ref={panelRef}
       className={css.panel}
-      style={{ width: fullscreen ? '100vw' : width,
-        '--dsh-sidebar-width': fullscreen ? '100vw' : `${width}px` } as CSSProperties}
+      // Fullscreen spans the host frame, not the window: plugins may reserve
+      // frame space on any edge, and the panel is anchored to the frame edge.
+      // The variable doubles as the docked items' slide distance.
+      style={{ width: fullscreen ? 'var(--dsh-frame-width, 100vw)' : width,
+        '--dsh-sidebar-width': fullscreen ? 'var(--dsh-frame-width, 100vw)' : `${width}px` } as CSSProperties}
       data-sidebar-right-session={sessionId}
       data-sidebar-right-panel={fullscreen ? 'fullscreen' : 'push'}
       data-sidebar-right-open={expanded || undefined}
