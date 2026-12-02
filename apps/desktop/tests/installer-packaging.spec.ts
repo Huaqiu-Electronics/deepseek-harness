@@ -102,6 +102,30 @@ describe('installer preparation preserves application dependencies', () => {
     expect(config.artifactName).toBe('huaqiu-electronic-design-agent-platform-${version}-${os}-${arch}-unsigned.${ext}')
   })
 
+  it('carries the staged native tools beside ASAR in the Windows package only', async () => {
+    const { join } = await import('node:path')
+    const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
+    const { desktopTargetBuildPaths } = await import('../scripts/desktop-build-paths.mjs')
+    const env = {
+      DSH_DESKTOP_APP_ID: 'com.example.installer',
+      DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
+      DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }),
+      DSH_DESKTOP_UNSIGNED: '1',
+    }
+    const windows = createElectronBuilderConfig({ ...env, DSH_DESKTOP_TARGET_PLATFORM: 'win32', DSH_DESKTOP_TARGET_ARCH: 'x64' }, 'win32', 'x64')
+    // The staged tree is staged before the builder runs, so the mapping names the target build root.
+    expect(windows.extraResources).toContainEqual({ from: join(desktopTargetBuildPaths('win-x64').root, 'native-tools'), to: 'native-tools' })
+    // A tool inside the archive would be unlaunchable; nothing may also map it into `files`.
+    expect(windows.files.some(entry => typeof entry === 'string' && entry.includes('native-tools'))).toBe(false)
+    const mac = createElectronBuilderConfig({
+      ...env,
+      DSH_DESKTOP_MACOS_SIGNING_IDENTITY: 'Example Company (TEAMID1234)',
+      DSH_DESKTOP_MACOS_TEAM_ID: 'TEAMID1234',
+      APPLE_KEYCHAIN_PROFILE: 'installer-test',
+    }, 'darwin', 'arm64')
+    expect(mac.extraResources.some(resource => resource.to === 'native-tools')).toBe(false)
+  })
+
   it('packages every preload entry point the shell loads', async () => {
     const { readdirSync, readFileSync } = await import('node:fs')
     const sourceDirectory = new URL('../src/', import.meta.url)

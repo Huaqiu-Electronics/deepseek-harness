@@ -18,6 +18,7 @@ import { installDesktopQuitInspection } from './quit-inspection.ts'
 import { installPlatformSessionPublisher } from './platform-session.ts'
 import { installOfficeEngineResolution } from './office-engine.ts'
 import { installOperationDiagnostics } from './operation-diagnostics.ts'
+import { installNativeTools } from './native-tools.ts'
 
 async function main(): Promise<void> {
   const runId = randomUUID() as PluginOperationRunId
@@ -34,6 +35,17 @@ async function main(): Promise<void> {
     resolvedProfile: { profile, installAnchor },
     patchFiles: [],
     args: ['--no-open', '--host', '127.0.0.1', '--port', '0'],
+    // The installer stages native helper programs beside ASAR; publishing them here makes the
+    // lookup available to every plugin row as it mounts, without any plugin reading Electron paths.
+    // The shell passes its `resources` directory because this Node-mode process has no such global.
+    hostSetup: (hostCtx) => {
+      const resourcesPath = process.env.DSH_DESKTOP_RESOURCES_DIR
+      if (resourcesPath === undefined || resourcesPath === '') {
+        console.warn('desktop native tools: no DSH_DESKTOP_RESOURCES_DIR; native tools are unavailable')
+        return
+      }
+      installNativeTools(hostCtx, { resourcesPath })
+    },
     ...(process.argv[5] === undefined ? {} : {
       packageManager: {
         command: process.execPath,

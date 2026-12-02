@@ -1,0 +1,78 @@
+/** Types for the native-tools staging module used by the packaging scripts. */
+
+/** One entry of the staged manifest. */
+export interface NativeToolManifestEntry {
+  readonly available: true
+  readonly executable: string
+  readonly version: string
+  readonly source?: string
+  readonly sha256?: string
+}
+
+/** Manifest written beside the staged executables. */
+export interface NativeToolsManifest {
+  readonly platform: string
+  readonly architecture: string
+  readonly tools: Record<string, NativeToolManifestEntry>
+}
+
+/** Result of staging one tool. */
+export interface StagedTool {
+  readonly executable: string
+  readonly version: string
+}
+
+export declare const NATIVE_TOOLS_PLATFORM: 'win32'
+export declare const NATIVE_TOOLS_ARCHITECTURE: 'x64'
+export declare const GLTFPACK_VERSION: string
+export declare const GLTFPACK_ARCHIVE: string
+export declare const GLTFPACK_URL: string
+export declare const GLTFPACK_SHA256: string
+export declare const NATIVE_TOOLS_MANIFEST: string
+/** Pinned upstream release: URL and digest with no substitute. */
+export declare const GLTFPACK_PIN: { readonly url: string, readonly sha256: string }
+
+export declare function nativeToolsDirectory(buildRoot: string): string
+export declare function nativeToolsTargetDirectory(buildRoot: string): string
+export declare function nativeToolsCacheRoot(environment?: NodeJS.ProcessEnv, home?: string): string
+export declare function gltfpackArchivePath(cacheRoot: string): string
+export declare function fileDigest(path: string): string
+export declare function isPinnedArchive(path: string, sha256?: string): boolean
+export declare function resetDirectory(directory: string): string
+export declare function isStagedExecutable(path: string): boolean
+export declare function packageVersion(packageFile: string): string
+
+export declare function stageXiaoqiu(options: {
+  readonly sourceDirectory: string
+  readonly destination: string
+  readonly run?: (directory: string) => void
+}): StagedTool
+
+export declare function ensureGltfpackArchive(options: {
+  readonly cacheRoot: string
+  readonly download?: (url: string, destination: string) => Promise<void>
+  readonly warn: (message: string) => void
+  readonly pin?: { readonly url: string, readonly sha256: string }
+}): Promise<string | undefined>
+
+export declare function stageGltfpack(options: {
+  readonly archive: string
+  readonly destination: string
+  readonly extract?: (archive: string, directory: string) => Promise<void>
+}): Promise<boolean>
+
+export declare function writeManifest(directory: string, manifest: NativeToolsManifest): string
+export declare function validateStagedNativeTools(directory: string, manifest: NativeToolsManifest): void
+
+export declare function stageNativeTools(options: {
+  readonly buildRoot: string
+  readonly xiaoqiuSource: string
+  readonly cacheRoot: string
+  readonly warn?: (message: string) => void
+  readonly stageXiaoqiu?: (options: { readonly sourceDirectory: string, readonly destination: string }) => StagedTool
+  readonly ensureArchive?: (options: {
+    readonly cacheRoot: string
+    readonly warn: (message: string) => void
+  }) => Promise<string | undefined>
+  readonly stageGltfpack?: (options: { readonly archive: string, readonly destination: string }) => Promise<boolean>
+}): Promise<{ readonly directory: string, readonly manifest: NativeToolsManifest }>

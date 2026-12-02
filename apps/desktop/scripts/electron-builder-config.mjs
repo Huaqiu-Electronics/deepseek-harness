@@ -164,6 +164,9 @@ export function createElectronBuilderConfig(
     asarUnpack: unpack,
     extraResources: [
       { from: buildPaths.runtime, to: 'runtime' },
+      // Native helper programs are PE files a plugin can only start from disk, so they live beside
+      // ASAR rather than inside it. `prepare:native-tools` stages the tree before the builder runs.
+      ...(packagesWindows ? [{ from: join(buildPaths.root, 'native-tools'), to: 'native-tools' }] : []),
       { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
       ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),

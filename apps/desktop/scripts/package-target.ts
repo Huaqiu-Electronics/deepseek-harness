@@ -523,6 +523,9 @@ export async function packageTarget(
   }
   if (signPrimaryRuntime) await execute(['run', 'sign:primary-runtime'], electronBuilderEnv)
   await execute(['run', 'prepare:packages'], targetEnv)
+  // Native helper programs are Windows-only and must exist before electron-builder copies
+  // `native-tools` into the installation; a failed Xiaoqiu build fails the release here.
+  if (target.platform === 'win32') await execute(['run', 'prepare:native-tools'], targetEnv)
   await execute(['run', 'prepare:dsh', ...(signPrimaryRuntime ? ['--defer-runtime-smoke'] : [])], downloadEnv)
   if (signPrimaryRuntime) await execute(['run', 'sign:primary-runtime', '--dsh'], electronBuilderEnv)
   if (invocation.prepareOnly) return

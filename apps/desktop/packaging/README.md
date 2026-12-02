@@ -24,6 +24,7 @@ Build Desktop installers locally or through Windows or macOS Actions, choose dep
 - [Local Official bundles from a loopback registry](#local-official-bundles-from-a-loopback-registry)
 - [Runtime file selection and installation checks](#runtime-file-selection)
 - [Desktop runtime preparation](#desktop-runtime-preparation)
+- [Native auxiliary executables](#native-auxiliary-executables)
 - [Installation and release verification](#verification)
 
 <a id="choose-a-build"></a>
@@ -293,6 +294,18 @@ Windows runtime sealing reads at most eight files concurrently, before and after
 Signed macOS packaging writes `Contents/Resources/app-update.yml` while assembling the App and before code signing, including the directory build that feeds the parallel ZIP and DMG lanes. The signing hook verifies the exact feed and updater cache directory. Both lane copies and the promoted App are checked again before the release completion record is written; a missing or mismatched configuration prevents artifact promotion and therefore prevents upload.
 
 An unpacked artifact contains Electron, the materialized dsh production tree, pnpm, and the shell application. Installer size and filesystem size differ; release qualification measures both, plus the profile’s plugin storage and first-launch latency. The runtime trades more application files for eliminating core package installation on the user’s machine.
+
+<a id="native-auxiliary-executables"></a>
+
+## Native auxiliary executables
+
+Windows packages two helper programs that are not Node packages and cannot live in `app.asar`, because a plugin starts them as processes: `Xiaoqiu.exe`, the desktop companion window, and optionally `gltfpack.exe` from meshoptimizer. [Native-tools staging](../scripts/native-tools.mjs) collects them into `.desktop-build/targets/win-x64/native-tools/win32-x64/` with a `manifest.json`, and the Windows `extraResources` entry copies that directory to `resources/native-tools/`. Packaging runs the step as `prepare:native-tools` between `prepare:packages` and `prepare:dsh`; other targets skip it. Nothing is downloaded, extracted, or updated at application startup.
+
+Xiaoqiu is compiled by the plugin repository's own `build.mjs`, never from a copy of its C# source, so the assembly version keeps following `packages/dsh-xiaoqiu/package.json`. `DSH_DESKTOP_XIAOQIU_SOURCE` names that checkout; without it, `../dsh-pcb-eda/packages/dsh-xiaoqiu` beside this repository is used when present, and a missing checkout fails the Windows build instead of shipping without the companion window. gltfpack is optional: it is pinned to one release URL and SHA-256, and a failed download, an unreachable network, or an archive whose digest does not match only warns and leaves the tool out of both the directory and the manifest, so packaging continues. Xiaoqiu succeeds or the build stops; gltfpack fails or is omitted. The staging directory is recreated on every run, so an executable from an earlier build can never survive.
+
+The archive is cached outside the repository, keyed by tool, version, platform, and architecture, under `<cache>/native-tools/gltfpack/v1.3/win32-x64/gltfpack-windows.zip`. `DSH_DESKTOP_NATIVE_TOOLS_CACHE_DIR` overrides the root; otherwise it is `%LOCALAPPDATA%\huaqiu-dsh-desktop\build-cache`, sharing `DSH_DESKTOP_PACKAGE_CACHE_DIR`'s role as build-time storage that a checkout never grows by. A cached archive is reused only after its digest is verified; a mismatch deletes the entry and reacquires it, and a download is written to a temporary file and renamed into place only after verification, so a concurrent build never sees unchecked bytes. To build offline, place a verified archive at that path; the digest is printed by the warning that omits gltfpack.
+
+The Desktop Host publishes the staged tree as the `desktopNativeTools` Cordis service before any plugin row mounts. A plugin calls `resolve('xiaoqiu')` or `resolve('gltfpack')` and receives an absolute path, version, platform, and architecture, or `undefined` when this build does not carry the tool; it never derives an Electron installation path itself, and no HTTP route returns one. The Host learns `resources` from the launch environment rather than reading Electron internals, and warns when no packaged tree is available. [Staging tests](../tests/native-tools.spec.ts) and [registry tests](../../desktop-host/tests/native-tools.spec.ts) cover the layout, the manifest, and the unavailable cases.
 
 <a id="verification"></a>
 

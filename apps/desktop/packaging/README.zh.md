@@ -24,6 +24,7 @@ description: "在本地或 Windows／macOS Actions 中生成 Desktop 安装包�
 - [用回环 registry 安装本地 Official 包](#local-official-bundles-from-a-loopback-registry)
 - [运行时文件筛选与安装检查](#runtime-file-selection)
 - [Desktop 运行时准备](#desktop-runtime-preparation)
+- [原生辅助可执行文件](#native-auxiliary-executables)
 - [安装与发布验收](#verification)
 
 <a id="choose-a-build"></a>
@@ -293,6 +294,18 @@ Windows 运行时在原生签名前后封存文件清单，每次最多并发读
 macOS 签名打包在组装 App 时、代码签名前写入 `Contents/Resources/app-update.yml`，供并行 ZIP 与 DMG 路线使用的目录构建也执行此操作。签名钩子验证准确的更新源和 updater 缓存目录。写入发布完成记录前，流程会再次检查两条路线的副本和最终移入的 App；配置缺失或不匹配会阻止移入产物，因而也会阻止上传。
 
 未压缩产物包含 Electron、物化后的 dsh 生产依赖树、pnpm，以及壳应用。安装包大小与文件系统占用不同；发布验收需要测量两者，以及 profile 插件存储和首次启动耗时。此布局用更多应用内文件换取消除用户机器上的核心包安装过程。
+
+<a id="native-auxiliary-executables"></a>
+
+## 原生辅助可执行文件
+
+Windows 包会携带两个不是 Node 包、也不能放在 `app.asar` 中的辅助程序，因为插件要以独立进程启动它们：桌面伙伴窗口 `Xiaoqiu.exe`，以及可选的 meshoptimizer `gltfpack.exe`。[原生工具暂存](../scripts/native-tools.mjs)把它们连同 `manifest.json` 收集到 `.desktop-build/targets/win-x64/native-tools/win32-x64/`，Windows 的 `extraResources` 条目再把该目录复制到 `resources/native-tools/`。打包以 `prepare:native-tools` 步骤在 `prepare:packages` 与 `prepare:dsh` 之间运行它；其他目标跳过该步骤。应用启动时不会下载、解压或更新任何内容。
+
+Xiaoqiu 由插件仓库自己的 `build.mjs` 编译，本仓库绝不复制其 C# 源码，因此程序集版本始终跟随 `packages/dsh-xiaoqiu/package.json`。`DSH_DESKTOP_XIAOQIU_SOURCE` 指定该 checkout；未设置时，若本仓库旁存在 `../dsh-pcb-eda/packages/dsh-xiaoqiu` 则使用它，找不到 checkout 会令 Windows 构建失败，而不是发布一个缺少伙伴窗口的应用。gltfpack 是可选项：它固定在一个发布 URL 和 SHA-256 上，下载失败、网络不可达或归档摘要不匹配时只发出警告并从目录和清单中省略，打包继续进行。Xiaoqiu 成功否则构建停止；gltfpack 失败则省略。暂存目录每次运行都会重新创建，因此上一次构建的可执行文件绝不会残留。
+
+归档缓存在仓库之外，键包含工具名、版本、平台和架构，位于 `<cache>/native-tools/gltfpack/v1.3/win32-x64/gltfpack-windows.zip`。`DSH_DESKTOP_NATIVE_TOOLS_CACHE_DIR` 覆盖根目录；否则使用 `%LOCALAPPDATA%\huaqiu-dsh-desktop\build-cache`，与 `DSH_DESKTOP_PACKAGE_CACHE_DIR` 一样属于构建期存储，checkout 不会因此增长。缓存的归档只有校验摘要后才会复用之；不匹配会删除该条目并重新获取，下载先写入临时文件，校验通过后才改名到最终位置，因此并发构建绝不会看到未校验的字节。需要离线构建时，把已验证的归档放到该路径；省略 gltfpack 时的警告会打印所需摘要。
+
+Desktop Host 在任何插件行挂载前，把暂存目录发布为 Cordis 服务 `desktopNativeTools`。插件调用 `resolve('xiaoqiu')` 或 `resolve('gltfpack')`，得到绝对路径、版本、平台和架构；本次构建未携带该工具时得到 `undefined`。插件不自行推导 Electron 安装路径，也没有 HTTP 路由返回此类路径。Host 从启动环境获知 `resources` 而不读取 Electron 内部实现，并在没有可用暂存目录时发出警告。[暂存测试](../tests/native-tools.spec.ts)与[注册表测试](../../desktop-host/tests/native-tools.spec.ts)覆盖目录布局、清单以及不可用情形。
 
 <a id="verification"></a>
 

@@ -219,7 +219,12 @@ export class DesktopHostProcess {
       ...this.packageManager === undefined ? [] : [this.packageManager.pnpm, this.packageManager.nodeBin],
     ], {
       cwd: this.projectDir,
-      env: desktopNodeEnvironment(this.node, undefined, this.environment),
+      // The Host runs as Node, where `process.resourcesPath` does not exist; the shell owns
+      // that fact and hands it over so native-tool discovery reads the packaged directory.
+      env: {
+        ...desktopNodeEnvironment(this.node, undefined, this.environment),
+        DSH_DESKTOP_RESOURCES_DIR: process.resourcesPath,
+      },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     })
     this.child = child

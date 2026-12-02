@@ -259,6 +259,13 @@ export interface RunProfileOptions {
   args: readonly string[]
   /** Application-owned package runtime, scoped to plugin package operations. */
   packageManager?: ProfileContext['packageManager']
+  /**
+   * Application-owned setup that must run before any config-tree entry mounts.
+   *
+   * A launcher-specific service belongs here: it becomes visible to every row as
+   * it mounts, so a plugin never has to guess whether a provider appears later.
+   */
+  hostSetup?: (ctx: Context) => void | Promise<void>
 }
 
 /**
@@ -336,6 +343,7 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
         exit: code => void shutdown.shutdown(code),
         ready: appReady.service,
       })
+      await options.hostSetup?.(hostCtx)
     })
     app.current = ctx
     if (!signalShutdown.signal.aborted
