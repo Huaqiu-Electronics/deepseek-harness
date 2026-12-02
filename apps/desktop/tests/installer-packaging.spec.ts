@@ -123,7 +123,9 @@ describe('installer preparation preserves application dependencies', () => {
       DSH_DESKTOP_MACOS_TEAM_ID: 'TEAMID1234',
       APPLE_KEYCHAIN_PROFILE: 'installer-test',
     }, 'darwin', 'arm64')
-    expect(mac.extraResources.some(resource => resource.to === 'native-tools')).toBe(false)
+    // macOS has no native tools, so the mapping must not appear there at all.
+    const macDestinations: string[] = mac.extraResources.map(resource => String(resource.to))
+    expect(macDestinations).not.toContain('native-tools')
   })
 
   it('packages every preload entry point the shell loads', async () => {
