@@ -1,16 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { installWindowsMenu } from '../src/preload-menu.ts'
-import { registerPlaceOrderHandler } from '../src/preload-place-order.ts'
 import { DESKTOP_IPC } from '../src/ipc.ts'
 
 const invoke = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<void>>())
 vi.mock('electron', () => ({ ipcRenderer: { invoke } }))
 let menu: ReturnType<typeof installWindowsMenu> | undefined
-let unregister: (() => void) | undefined
-
-/** Stand in for the plugin's `dshDesktop.registerPlaceOrder` call. */
-const register = (handler: () => boolean): void => { unregister = registerPlaceOrderHandler(handler) }
 
 beforeEach(() => {
   const appSeat = document.createElement('div')
@@ -47,83 +42,11 @@ it('does not mount menus after a loading document is disposed', async () => {
 afterEach(() => {
   menu?.dispose()
   menu = undefined
-  unregister?.()
-  unregister = undefined
   document.body.replaceChildren()
   document.documentElement.lang = ''
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
-})
-
-it('runs the loaded plugin workflow from the Order entry without opening a popup', () => {
-  const placeOrder = vi.fn(() => true)
-  register(placeOrder)
-  menu = installWindowsMenu()
-  const button = document.querySelector('[data-windows-menu]')!
-    .shadowRoot!.querySelectorAll('button')[2]!
-  button.click()
-  button.click()
-  expect(placeOrder).toHaveBeenCalledTimes(2)
-  // The shell asks the plugin and stops there: no project, no order, no IPC.
-  expect(invoke).not.toHaveBeenCalled()
-  expect(button.getAttribute('aria-haspopup')).toBeNull()
-})
-
-it('explains that the plugin is not loaded instead of silently doing nothing', () => {
-  menu = installWindowsMenu()
-  const host = document.querySelector('[data-windows-menu]')!
-  const button = host.shadowRoot!.querySelectorAll('button')[2]!
-  const notice = host.shadowRoot!.querySelector('[data-menu-notice]') as HTMLElement
-  expect(notice.hidden).toBe(true)
-  button.click()
-  expect(notice.hidden).toBe(false)
-  expect(notice.textContent).toBe('Order is unavailable: the Huaqiu EDA plugin is not loaded yet.')
-  expect(invoke).not.toHaveBeenCalled()
-})
-
-it('forgets the workflow as soon as the plugin withdraws it', () => {
-  register(() => true)
-  menu = installWindowsMenu()
-  const host = document.querySelector('[data-windows-menu]')!
-  const button = host.shadowRoot!.querySelectorAll('button')[2]!
-  const notice = host.shadowRoot!.querySelector('[data-menu-notice]') as HTMLElement
-  button.click()
-  expect(notice.hidden).toBe(true)
-  unregister?.()
-  unregister = undefined
-  button.click()
-  expect(notice.hidden).toBe(false)
-  expect(notice.textContent).toBe('Order is unavailable: the Huaqiu EDA plugin is not loaded yet.')
-})
-
-it('reports a rejected workflow and leaves the entry ready for a retry', () => {
-  const error = new Error('panel closed')
-  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-  register(() => { throw error })
-  menu = installWindowsMenu()
-  const host = document.querySelector('[data-windows-menu]')!
-  const button = host.shadowRoot!.querySelectorAll('button')[2]!
-  const notice = host.shadowRoot!.querySelector('[data-menu-notice]') as HTMLElement
-  button.click()
-  expect(log).toHaveBeenCalledWith('Desktop place order menu failed', error)
-  expect(notice.textContent).toBe('Order could not be opened. Try again from the Huaqiu panel.')
-})
-
-it('cycles arrow keys past Order and runs it with Enter', () => {
-  const placeOrder = vi.fn(() => true)
-  register(placeOrder)
-  menu = installWindowsMenu()
-  const host = document.querySelector('[data-windows-menu]')!
-  const buttons = Array.from(host.shadowRoot!.querySelectorAll('button'))
-  buttons[1]!.focus()
-  buttons[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }))
-  expect(buttons[2]!.tabIndex).toBe(0)
-  buttons[2]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }))
-  expect(buttons[0]!.tabIndex).toBe(0)
-  buttons[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', cancelable: true }))
-  buttons[2]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }))
-  expect(placeOrder).toHaveBeenCalledTimes(1)
 })
 
 it('localizes caption entries and removes the menu on disposal', () => {
@@ -166,6 +89,16 @@ it('moves between menu entries with arrow keys and opens the focused entry with 
   expect(buttons[1]!.tabIndex).toBe(0)
   buttons[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true }))
   expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC.windowsMenu, 'edit', 0, 0)
+})
+
+it('wraps the caption entries in both directions', () => {
+  menu = installWindowsMenu()
+  const buttons = document.querySelector('[data-windows-menu]')!.shadowRoot!.querySelectorAll('button')
+  buttons[1]!.focus()
+  buttons[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }))
+  expect(buttons[0]!.tabIndex).toBe(0)
+  buttons[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', cancelable: true }))
+  expect(buttons[1]!.tabIndex).toBe(0)
 })
 
 it('restores a text input and its selection before opening a keyboard menu', async () => {
