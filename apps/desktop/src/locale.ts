@@ -247,7 +247,7 @@ export const zh = {
   backgroundNoticeConfirm: '确认',
   edit: '编辑',
   menuBar: '应用菜单',
-  order: '下单',
+  order: '订单',
   placeOrderUnavailable: '暂时无法下单：华秋 EDA 插件尚未加载。',
   placeOrderFailed: '无法打开下单流程，请在华秋面板中重试。',
   delete: '删除',
