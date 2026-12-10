@@ -476,6 +476,11 @@ async function main(): Promise<void> {
   let enteredWorkspace = false
   // NSIS passes --updated when it launches the application after installation.
   let raiseAfterUpdate = process.platform === 'win32' && process.argv.includes('--updated')
+  // NSIS passes --hardware-toolchain-setup when its completion page selected
+  // toolchains. The request itself is a versioned handoff file the hardware
+  // capability reads (and the capability opens the setup page), so the shell's
+  // job is only to put this window in front of the installer it replaces.
+  let raiseForHardwareSetup = process.platform === 'win32' && process.argv.includes('--hardware-toolchain-setup')
   let shellInstallerOwnsQuit = false
   let requireCleanStop = false
   let updateStoppedHost = false
@@ -1386,8 +1391,9 @@ async function main(): Promise<void> {
     enteredWorkspace = true
     // The page moves keyboard focus onto its own body once the shell hands the window over.
     window.webContents.send(DESKTOP_IPC.enterWorkspace)
-    if (raiseAfterUpdate) {
+    if (raiseAfterUpdate || raiseForHardwareSetup) {
       raiseAfterUpdate = false
+      raiseForHardwareSetup = false
       window.moveTop()
       window.focus()
     }

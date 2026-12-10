@@ -20,6 +20,11 @@ Var InstallerLaunch
 Var InstallerExpanded
 Var InstallerMinimizeButton
 Var InstallerCloseButton
+; Hardware Environment section on the completion page (see InstallerHardwareSync).
+Var InstallerHardwareTitle
+Var InstallerHardwareLead
+Var InstallerKicad
+Var InstallerSolidcraft
 !include "${__FILEDIR__}\path.nsh"
 !include "${__FILEDIR__}\drawing.nsh"
 
@@ -161,6 +166,40 @@ Function InstallerCreate
     ${NSD_OnNotify} $InstallerLaunch InstallerPaintCheckbox
     ${NSD_Check} $InstallerLaunch
 
+    ; Hardware Environment: the components to hand to the application after a
+    ; successful installation. The installer never provisions a toolchain — it
+    ; records the selection in a versioned request and launches DSH with
+    ; --hardware-toolchain-setup (docs/tasks/more-robust-way.md §1/§3).
+    ${NSD_CreateLabel} 0 0 0 0 "$(INSTALLER_HARDWARE_TITLE)"
+    Pop $InstallerHardwareTitle
+    !insertmacro InstallerPlace $InstallerHardwareTitle 64 52 472 24
+    SendMessage $InstallerHardwareTitle ${WM_SETFONT} $InstallerFont 1
+    !insertmacro InstallerControlColors $InstallerHardwareTitle
+
+    ${NSD_CreateLabel} 0 0 0 0 "$(INSTALLER_HARDWARE_LEAD)"
+    Pop $InstallerHardwareLead
+    !insertmacro InstallerPlace $InstallerHardwareLead 64 78 472 40
+    SendMessage $InstallerHardwareLead ${WM_SETFONT} $InstallerSmallFont 1
+    !insertmacro InstallerControlColors $InstallerHardwareLead
+
+    ${NSD_CreateCheckbox} 0 0 0 0 "$(INSTALLER_HARDWARE_KICAD)"
+    Pop $InstallerKicad
+    !insertmacro InstallerPlace $InstallerKicad 64 120 472 22
+    SendMessage $InstallerKicad ${WM_SETFONT} $InstallerSmallFont 1
+    !insertmacro InstallerControlColors $InstallerKicad
+    ${NSD_OnNotify} $InstallerKicad InstallerPaintCheckbox
+    ${NSD_OnClick} $InstallerKicad InstallerHardwareClick
+    ${NSD_Check} $InstallerKicad
+
+    ${NSD_CreateCheckbox} 0 0 0 0 "$(INSTALLER_HARDWARE_SOLIDCRAFT)"
+    Pop $InstallerSolidcraft
+    !insertmacro InstallerPlace $InstallerSolidcraft 64 144 472 22
+    SendMessage $InstallerSolidcraft ${WM_SETFONT} $InstallerSmallFont 1
+    !insertmacro InstallerControlColors $InstallerSolidcraft
+    ${NSD_OnNotify} $InstallerSolidcraft InstallerPaintCheckbox
+    ${NSD_OnClick} $InstallerSolidcraft InstallerHardwareClick
+    ${NSD_Check} $InstallerSolidcraft
+
     ${NSD_CreateButton} 0 0 0 0 "$(INSTALLER_INSTALL)"
     Pop $InstallerButton
     !insertmacro InstallerPlace $InstallerButton ${INSTALLER_BUTTON_X} ${INSTALLER_BUTTON_Y} ${INSTALLER_BUTTON_WIDTH} ${INSTALLER_BUTTON_HEIGHT}
@@ -190,9 +229,18 @@ Function InstallerRender
     ShowWindow $InstallerBrowse 0
     ShowWindow $InstallerLaunch 0
     ShowWindow $InstallerStatus 0
+    ShowWindow $InstallerHardwareTitle 0
+    ShowWindow $InstallerHardwareLead 0
+    ShowWindow $InstallerKicad 0
+    ShowWindow $InstallerSolidcraft 0
     ${If} $InstallerPhase == "success"
         ${NSD_SetText} $InstallerButton "$(INSTALLER_FINISH)"
         ShowWindow $InstallerLaunch 5
+        ShowWindow $InstallerHardwareTitle 5
+        ShowWindow $InstallerHardwareLead 5
+        ShowWindow $InstallerKicad 5
+        ShowWindow $InstallerSolidcraft 5
+        Call InstallerHardwareSync
     ${Else}
         ${NSD_SetText} $InstallerButton "$(INSTALLER_INSTALL)"
         ${If} $InstallerExpanded == 1
@@ -221,6 +269,23 @@ Function InstallerWelcomeLeave
 FunctionEnd
 
 Function InstallerFinishLeave
+    ; A selected component turns the completion page into a handoff: DSH is
+    ; installed first, then opened directly in the toolchain setup page. With
+    ; nothing selected the completion page behaves exactly as before.
+    ${NSD_GetState} $InstallerKicad $2
+    ${NSD_GetState} $InstallerSolidcraft $3
+    ${If} $2 == ${BST_CHECKED}
+    ${OrIf} $3 == ${BST_CHECKED}
+        Call InstallerHandoffToSetup
+        ${If} $InstallerError != ""
+            ; The request is still on disk: launching DSH by hand later answers it.
+            ShowWindow $HWNDPARENT 5
+            MessageBox MB_OK|MB_ICONEXCLAMATION "$InstallerError"
+            Abort
+        ${EndIf}
+        Return
+    ${EndIf}
+
     ${NSD_GetState} $InstallerLaunch $0
     HideWindow
     ${If} $0 == ${BST_CHECKED}
@@ -246,6 +311,82 @@ Function InstallerFinishLeave
             Abort
         ${EndIf}
     ${EndIf}
+FunctionEnd
+
+; Keep the completion page honest about what Finish will do: a selection is a
+; request to open DSH in setup, so the launch checkbox steps aside rather than
+; pretending it can be turned off.
+Function InstallerHardwareClick
+    Pop $0
+    Call InstallerHardwareSync
+FunctionEnd
+
+Function InstallerHardwareSync
+    ${If} $InstallerPhase != "success"
+        Return
+    ${EndIf}
+    ; Called from paint and click handlers, so the caller's registers survive.
+    Push $0
+    Push $1
+    ${NSD_GetState} $InstallerKicad $0
+    ${NSD_GetState} $InstallerSolidcraft $1
+    ${If} $0 == ${BST_CHECKED}
+    ${OrIf} $1 == ${BST_CHECKED}
+        ShowWindow $InstallerLaunch 0
+        !insertmacro InstallerPlace $InstallerStatus 64 438 472 34
+        ${NSD_SetText} $InstallerStatus "$(INSTALLER_HARDWARE_WILL_LAUNCH)"
+        ShowWindow $InstallerStatus 5
+    ${Else}
+        ShowWindow $InstallerStatus 0
+        !insertmacro InstallerPlace $InstallerStatus 48 ${INSTALLER_STATUS_Y} 504 ${INSTALLER_STATUS_HEIGHT}
+        ${NSD_SetText} $InstallerStatus ""
+        ShowWindow $InstallerLaunch 5
+    ${EndIf}
+    Pop $1
+    Pop $0
+FunctionEnd
+
+; Install, then hand the application the request: the installer does not wait
+; for provisioning, and never shows another completion page once DSH is started.
+Function InstallerHandoffToSetup
+    StrCpy $InstallerError ""
+    StrCpy $InstallerHandoffError ""
+    ${NSD_GetState} $InstallerKicad $2
+    ${NSD_GetState} $InstallerSolidcraft $3
+    ${If} $2 == ${BST_CHECKED}
+        StrCpy $InstallerHandoffKicad "1"
+    ${Else}
+        StrCpy $InstallerHandoffKicad ""
+    ${EndIf}
+    ${If} $3 == ${BST_CHECKED}
+        StrCpy $InstallerHandoffSolidcraft "1"
+    ${Else}
+        StrCpy $InstallerHandoffSolidcraft ""
+    ${EndIf}
+    Call InstallerWriteSetupRequest
+    ${If} $InstallerHandoffError != ""
+        StrCpy $InstallerError $InstallerHandoffError
+        Return
+    ${EndIf}
+    StrCpy $0 "--hardware-toolchain-setup"
+    ${If} ${isUpdated}
+        StrCpy $0 "$0 --updated"
+    ${EndIf}
+    ClearErrors
+    ${If} ${UAC_IsAdmin}
+        ${StdUtils.ExecShellAsUser} $1 "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "open" "$0"
+        ${If} $1 != "ok"
+        ${AndIf} $1 != "fallback"
+            SetErrors
+        ${EndIf}
+    ${Else}
+        Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" $0'
+    ${EndIf}
+    ${If} ${Errors}
+        StrCpy $InstallerError "$(INSTALLER_SETUP_LAUNCH_FAILED)"
+        Return
+    ${EndIf}
+    HideWindow
 FunctionEnd
 
 Function InstallerExpandPath
