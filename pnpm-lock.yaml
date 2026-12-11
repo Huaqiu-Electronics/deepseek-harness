@@ -541,11 +541,11 @@ importers:
         specifier: link:../../vendor/schemastery
         version: link:../../vendor/schemastery
       '@huaqiu/component-gen-app':
-        specifier: 0.8.5
-        version: 0.8.5(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 0.8.6
+        version: 0.8.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@huaqiu/hardware-engineering':
-        specifier: 0.8.5
-        version: 0.8.5(809c59fe1ea45329d95782fbf6a3d3bf)
+        specifier: 0.8.6
+        version: 0.8.6(e9d1d2c7f2e30faa2857880018c34a7d)
       commander:
         specifier: ^15.0.0
         version: 15.0.0
@@ -20038,76 +20038,76 @@ packages:
     peerDependencies:
       hono: ^4
 
-  '@huaqiu/component-gen-app@0.8.5':
-    resolution: {integrity: sha512-AT4SLarXXcjcp7uUUyXoMuSgB3M3sHwCujGl74kWXBeQ27gdtA/RsnzqJLwOUf4UGBYmEoQkSXtWFwKw3tI6dw==}
+  '@huaqiu/component-gen-app@0.8.6':
+    resolution: {integrity: sha512-QKK2W9kdOFKL1jraCszcOvv3+fkLGAvknaJRb3YDJtdJD3RbvuAKUOUT3izejf+fCsNOAdfuMmjwGPme7WdpnQ==}
     peerDependencies:
       react: ^18
       react-dom: ^18
 
-  '@huaqiu/component-gen-server@0.8.5':
-    resolution: {integrity: sha512-GQO6KnLFMLe7X7vTb6mXJJNtKqnS2HyTGOmvA/k4JosmpAeDbjXkqua+iuVG09y9aifaXHblKGcODA2AntV42Q==}
+  '@huaqiu/component-gen-server@0.8.6':
+    resolution: {integrity: sha512-eO9gpfE2Gtqg3oXOWBGDz3GQm563m4KkUEZgUa2a4vN5vp2eTqRkScunWz0Y0Nj71h4A4iPO+3Q72FTqCnRDOg==}
     hasBin: true
     peerDependencies:
       '@deepseek-ai/dsh-host-webserver': ^0.2.1-rc.2
-      '@huaqiu/dsh-tool-symbol-footprint': ^0.8.5
+      '@huaqiu/dsh-tool-symbol-footprint': ^0.8.6
 
-  '@huaqiu/dsh-analytics@0.8.5':
-    resolution: {integrity: sha512-riX29EsvCy79O4emW31G0AAYEiT8pxTr93w44TbWPPPFiyTOELiyjnbbxN1rpr2OwPkAf1+trTbHJVlmtZf88w==}
+  '@huaqiu/dsh-analytics@0.8.6':
+    resolution: {integrity: sha512-EH678rau9xNaoe03k+VzuOTUQxOaza5vjG+eMQcXyIaFi8NnT9Xv48/YgwHQMLi4RwR39o7K7BEcsrb/JUJUxg==}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.1
       '@deepseek-ai/dsh-host-webserver': ^0.2.1-rc.2
       '@deepseek-ai/dsh-tools': ^0.2.1-rc.2
 
-  '@huaqiu/dsh-artifacts@0.8.5':
-    resolution: {integrity: sha512-deGpugkISuh9NRjd7eP20sNossHT13PUs38VY90M/15/PZeQtyw/JArM5pYWRm0YFBCeQojtCuXJchJrqrCq6w==}
+  '@huaqiu/dsh-artifacts@0.8.6':
+    resolution: {integrity: sha512-U0sFgjruqeelT4HoOiK7G5DIUpyaRHc2TvmT4tUap2alBy1jaAcVsh6YhaIGTjE4WyLxJlZAiBspQo9ZQU2iWw==}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.1
       '@deepseek-ai/dsh-host-webserver': ^0.2.1-rc.2
 
-  '@huaqiu/dsh-auth@0.8.5':
-    resolution: {integrity: sha512-ey7hQEDw1mFejskOkK2utdVf0bP3nNPdiKM6B2o/2crWTI9sBFM9MYQkmr+HsbLqCKiH5kT7JShLHqq0LLkJBA==}
+  '@huaqiu/dsh-auth@0.8.6':
+    resolution: {integrity: sha512-RcKGssj/fCTZVxEIvTcpbaWdD+fM1joPqBZWcMPWX0bpfbaTe1aCcnLJQgdMRXCyJRpiYxH5mWGfu83QiHaXSA==}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.1
       '@deepseek-ai/dsh-credentials': ^0.2.1-rc.2
       '@deepseek-ai/dsh-host-webserver': ^0.2.1-rc.2
 
-  '@huaqiu/dsh-engineering-workbench@0.8.5':
-    resolution: {integrity: sha512-Qjj3o9nlMtetKTvbML25P97PeHhLTA9UznNbu/nt9b1OI+WXM7+7Y1oH/dj2yqm8sIscpWvw7QMpVYNB76Xfvw==}
+  '@huaqiu/dsh-engineering-workbench@0.8.6':
+    resolution: {integrity: sha512-CLoci5WU35Sq4NTiI22h9+ktAKonCP+ljMbcSCgwqGSMfrovvUy434IUTIpzRtPP9d4Vx7Fd99u9tGbYkajMuA==}
     peerDependencies:
       react: ^18
 
-  '@huaqiu/dsh-green-workbench@0.8.5':
-    resolution: {integrity: sha512-9TXXN+NGsGp7L5Wkj+7vTe/kGQ1MN71a9NUTFn8UODPqKKgh5Ta8CDsdswkY4iu4pf8lbHydFG1qw1nXoQCRkA==}
+  '@huaqiu/dsh-green-workbench@0.8.6':
+    resolution: {integrity: sha512-tXWg1u6eL056uxAzjyzU+2kthiInYalwYuiD8fUc74nCpym4JulZhXPhDunjM82NPZfWngjz7MRMkpGfWQvnLg==}
     peerDependencies:
       react: ^18
 
-  '@huaqiu/dsh-hardware-ui@0.8.5':
-    resolution: {integrity: sha512-q3ckvC9heyjtlLpJ+0vAHif+pf02GfNGNdWnWo138ldEmT5JxRNMRjOy5jKGOLMlZbSivXDsrXA54kpWoQb6xg==}
+  '@huaqiu/dsh-hardware-ui@0.8.6':
+    resolution: {integrity: sha512-apm9OWb5Y8igpW4svBtStK066uViOa2PgecUAfYhKtblUslS+gE6TElosqDlOyYlQC2r207r2qMtLuwhgy3zIQ==}
     engines: {dsh: ^0.2.2-rc.1}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.1
       react: ^18
 
-  '@huaqiu/dsh-huaqiu-about@0.8.5':
-    resolution: {integrity: sha512-+g2LdxntarLjizeZRzzrl68hoUe2MS2PlmmvRlOcEXvj3XlmHv9Qk1CkEtXBUXSncvVpQimlWpG4UbpIgmKthA==}
+  '@huaqiu/dsh-huaqiu-about@0.8.6':
+    resolution: {integrity: sha512-Gd6BSP8zSDFKQPHKUjLuWP3/gAhq+xlLN7ILuO55sgJkFZFbC+ie69CdvWhWRJsmdYb3HUWssaf6gHZ0jnBQ5g==}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.2
       '@deepseek-ai/dsh-host-webserver': ^0.2.1-rc.2
 
-  '@huaqiu/dsh-kicad@0.8.5':
-    resolution: {integrity: sha512-4YcpAKimvkfbvf7w8tHFSXI+dTOV/3K0c4phblMsomrUCgAKJ5fu5TCfqi+lsYd3oQWzFhZMMB0/02GBd8mJRQ==}
+  '@huaqiu/dsh-kicad@0.8.6':
+    resolution: {integrity: sha512-MW+rHX7XSRIEUNxDf3fJwdILEIMD+IL/WlMv4bXi7n/rDaxuVEgFpAsmqKwB+hdrKjuO5GuKed9ldUuFMIMIag==}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.1
       '@deepseek-ai/dsh-tools': ^0.2.1-rc.2
 
-  '@huaqiu/dsh-plugin-log@0.8.5':
-    resolution: {integrity: sha512-bAjkHoKAu0h6G8Pci2Pwx0fZyl2UBb/2owBDEsWNIHoE0BtAi2en+aJdGtw1WBCDxvdsUekjJEeWCI+SkvxTsw==}
+  '@huaqiu/dsh-plugin-log@0.8.6':
+    resolution: {integrity: sha512-BprZHBSurWcrmopid8rcjwd1XO/hdCg+qE+7SueI4FAxaGDQfLw9SMA/cZYqdjL+z85MHaz04aHIFZU5vE/MMw==}
 
-  '@huaqiu/dsh-plugin-utils@0.8.5':
-    resolution: {integrity: sha512-xW90PHGqq6IdliTiXbtT0+2XiritxqzC5NDJm+OhgXHy66WCdnd4E5hEzHRfyQnbqVSDi/i1o4/bAs/7ZqdrDQ==}
+  '@huaqiu/dsh-plugin-utils@0.8.6':
+    resolution: {integrity: sha512-D+B/i2T9mvRN4Gw8bbWJhYyYDQZmv5MFy9QciPUSVEvymNNpEigGaUojwvZdBteUWKpE4ZI0iRZuVl7CVu+bTg==}
 
-  '@huaqiu/dsh-sidebar-entry@0.8.5':
-    resolution: {integrity: sha512-PjrHfgxYqpG3T0j7hLRjHWz7BlnMCWuIg781VgQnIHpfuvrBhka9CkI3l8ApbhTGMAi+UgqQHh7q8TPgNIGrvg==}
+  '@huaqiu/dsh-sidebar-entry@0.8.6':
+    resolution: {integrity: sha512-nIfmLn6i4M7ll9iSCLZQuruX55sZXdXLpJuPXIvT5K/mNmhdvj6IO72vZQq86RkjQvxMoAI4aQjtZlXwEk6blg==}
 
   '@huaqiu/dsh-tool-ecad-selection@0.1.0':
     resolution: {integrity: sha512-fY8UHc3PQZdKIbH03OtcT9Gfb1BIzEtekIeqqmUj/BvMbgmIKXPaIW+4KSjLBUwuXLpEYwPk15whZ69ID9ALrw==}
@@ -20115,54 +20115,54 @@ packages:
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.5
 
-  '@huaqiu/dsh-tool-kicad-schematic-gen@0.8.5':
-    resolution: {integrity: sha512-v6NdqH8XYDsCTWaQaB1Fj6sX8LTzySiHoarL3AfOnqg4OzB6gUcnEJxOMZh44pavovsUgFV/kvMZkCVeJrYIHg==}
+  '@huaqiu/dsh-tool-kicad-schematic-gen@0.8.6':
+    resolution: {integrity: sha512-0IE2+P2d35uZyDeDTOVV8cv586tNnIj9FwknL8uu1jW6Bd5WeRnDECaFQ5ZuKZdSWSQQtjZObyWSnsW2mPqt1w==}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.2
       '@deepseek-ai/dsh-tools': ^0.2.1-rc.2
 
-  '@huaqiu/dsh-tool-part-search@0.8.5':
-    resolution: {integrity: sha512-lktL08008AhmUI2cI9GRCirFtaaemohUQkfUSWHaj7zy0dEDzyfzYSeclOpHNufn11b+Ud28GyXvpL2Bj31jLw==}
+  '@huaqiu/dsh-tool-part-search@0.8.6':
+    resolution: {integrity: sha512-qUQlp9YY78uqiggbaODQ068yyVfb7HupUwPx3zvxVTqZdUzq+KkGiEMiDgeJVVelfLZ5OqE75I+eHCCDdfiV5w==}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.1
       '@deepseek-ai/dsh-tools': ^0.2.1-rc.2
 
-  '@huaqiu/dsh-tool-symbol-footprint@0.8.5':
-    resolution: {integrity: sha512-F+mEilpl7trurKXz8+OLjeZtLECxQLVAsSoVIK8SNRIGWS6PT99zzG3U7hRlBucCHDV1pFqxuewGF9x/J0bn4g==}
+  '@huaqiu/dsh-tool-symbol-footprint@0.8.6':
+    resolution: {integrity: sha512-lrwW8RK1vvbAa/vCqWX6NyufwKruf/7FyvMj5v1jEiTgw39aczjEj9osyU+Gb3CmpzbDHFuKwkX2HsWb5abhOg==}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.1
       '@deepseek-ai/dsh-tools': ^0.2.1-rc.2
-      '@huaqiu/component-gen-app': ^0.8.5
-      '@huaqiu/dsh-artifacts': ^0.8.5
-      '@huaqiu/dsh-auth': ^0.8.5
+      '@huaqiu/component-gen-app': ^0.8.6
+      '@huaqiu/dsh-artifacts': ^0.8.6
+      '@huaqiu/dsh-auth': ^0.8.6
       react: ^18
 
-  '@huaqiu/dsh-xiaoqiu@0.8.5':
-    resolution: {integrity: sha512-KA6KAM8zkAepxuJnmYfdDIw5+tT/EGzS+fqmyGW2Wh7snZtMXWOAKZnCegRRC/FDYeI8N+J6VndO777E+YNhDg==}
+  '@huaqiu/dsh-xiaoqiu@0.8.6':
+    resolution: {integrity: sha512-kXZ3M6AenRIYqE0onl7OtOssn5uqGHZzvW5P1RZZJPM7Eg3kQbu7kiS6Jj5+bzAUfayDQ6kerAgsA/23soFWwQ==}
     peerDependencies:
       react: ^18
 
-  '@huaqiu/ecad-renderer@0.2.7':
-    resolution: {integrity: sha512-pLcfQwtRqokyeRAVh+3ADkkXbXkfYrpXtxtecHdkV5G6MDYzZh2U6ddY5S2fTlcJIhC95iXiHOz+LIYmUpHeZA==}
+  '@huaqiu/ecad-renderer@0.2.8':
+    resolution: {integrity: sha512-P+F0tDzU8Au1mOJ5Ivx+Ea814UzgqORLJxWBStT+l+So0DmyuH/ON4kxMHO8Jo4ySKaU78v5rk2JE0pfFuyFxQ==}
 
-  '@huaqiu/hardware-artifacts@0.8.5':
-    resolution: {integrity: sha512-XxN+MzERCMNixvh61dTA5YFfwLNw9NHvcbvpn1Vp62rDzWr7Mq5ihcedR4kYF5BcPLGMxF6YIyArAZJMe08vZw==}
+  '@huaqiu/hardware-artifacts@0.8.6':
+    resolution: {integrity: sha512-Iar8W7tPwLBltzGOMHkBL5AaDVrf4pazHETjebtziAS81ehkg1sfaUtPhs7tt9Fl6T1sNctbe58cNgOTgPxwtg==}
     engines: {dsh: ^0.2.2-rc.1}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.1
       '@deepseek-ai/dsh-host-webserver': ^0.2.1-rc.2
 
-  '@huaqiu/hardware-engineering@0.8.5':
-    resolution: {integrity: sha512-uUZhlQ4lRPfZtWpmE/N4NRzRNIESUbJTMFAWY+CCT91+9TxjKnwclffloPzvE/yMU6jM0/NuNwzRXV4evSxNnA==}
+  '@huaqiu/hardware-engineering@0.8.6':
+    resolution: {integrity: sha512-HYgYR8CWlUuCVbhuQaaGYhzHLjFWeWBRosCKD7Ca7mTF4uqMYdm7I+Fnqd+XDL20J1hbK5cpdmhvbgEh/0UpVg==}
     engines: {dsh: ^0.2.2-rc.1}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.1
 
-  '@huaqiu/kicad-sexpr-parser@0.1.3':
-    resolution: {integrity: sha512-X2nJmJFKWRb6+pBMxqLrcpGI5cN4iud/Jv1FpPtKbbt2/UEkcGXD+VOPUnKhgaKONvX4fakIU/BKTIn4XGmfow==}
-
   '@huaqiu/kicad-sexpr-parser@0.1.4':
     resolution: {integrity: sha512-SNtX2s+WJvMUeyoc/VBsbesV7ZKqYvQRKYSYnK0y4l6loXfZHY1qJTJmprgTQmPj7DV1/qpdDg2aXKVhlEGL9Q==}
+
+  '@huaqiu/kicad-sexpr-parser@0.1.5':
+    resolution: {integrity: sha512-DG/ZEF6myL34P+mNyhyUQLS+kPw+hLzPHgjHWJzmu6eTD7I8OhLtuLW9r47FaWSWRF9+ieUn8CxQFNipOe9HWg==}
 
   '@huaqiu/part-search@0.2.6':
     resolution: {integrity: sha512-U0eqm8MsuaWK+4J8qjgwj3jNWt5JoXX2o9r6Drl721mx4iVl+Loc5xfDjKb8L7PeLxwXVFUfLkH+WhZnt6gV9Q==}
@@ -28074,102 +28074,102 @@ snapshots:
     dependencies:
       hono: 4.13.7
 
-  '@huaqiu/component-gen-app@0.8.5(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@huaqiu/component-gen-app@0.8.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@huaqiu/ecad-renderer': 0.2.7
-      '@huaqiu/kicad-sexpr-parser': 0.1.4
+      '@huaqiu/ecad-renderer': 0.2.8
+      '@huaqiu/kicad-sexpr-parser': 0.1.5
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
 
-  '@huaqiu/component-gen-server@0.8.5(f8ea5b46d7331da6bc38c5969d3e9511)':
+  '@huaqiu/component-gen-server@0.8.6(c8148e1c48f593491e1139359bbbfaa9)':
     dependencies:
       '@deepseek-ai/dsh-home-paths': 0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
       '@deepseek-ai/dsh-host-webserver': link:packages/host/webserver
-      '@huaqiu/dsh-artifacts': 0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
-      '@huaqiu/dsh-auth': 0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
-      '@huaqiu/dsh-tool-symbol-footprint': 0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-tools@packages+core+tools)(@huaqiu/component-gen-app@0.8.5(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@huaqiu/dsh-artifacts@0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis)))(@huaqiu/dsh-auth@0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis)))(react@18.3.1)
+      '@huaqiu/dsh-artifacts': 0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
+      '@huaqiu/dsh-auth': 0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
+      '@huaqiu/dsh-tool-symbol-footprint': 0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-tools@packages+core+tools)(@huaqiu/component-gen-app@0.8.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@huaqiu/dsh-artifacts@0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis)))(@huaqiu/dsh-auth@0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis)))(react@18.3.1)
     transitivePeerDependencies:
       - '@deepseek-ai/cordis'
       - '@deepseek-ai/dsh-credentials'
       - '@deepseek-ai/dsh-invariants'
 
-  '@huaqiu/dsh-analytics@0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-tools@packages+core+tools)':
+  '@huaqiu/dsh-analytics@0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-tools@packages+core+tools)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-host-webserver': link:packages/host/webserver
       '@deepseek-ai/dsh-tools': link:packages/core/tools
-      '@huaqiu/dsh-auth': 0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
-      '@huaqiu/dsh-plugin-log': 0.8.5
+      '@huaqiu/dsh-auth': 0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
+      '@huaqiu/dsh-plugin-log': 0.8.6
       sa-sdk-javascript: 1.16.16
     transitivePeerDependencies:
       - '@deepseek-ai/dsh-credentials'
       - '@deepseek-ai/dsh-invariants'
 
-  '@huaqiu/dsh-artifacts@0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))':
+  '@huaqiu/dsh-artifacts@0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-home-paths': 0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
       '@deepseek-ai/dsh-host-webserver': link:packages/host/webserver
-      '@huaqiu/dsh-plugin-log': 0.8.5
+      '@huaqiu/dsh-plugin-log': 0.8.6
     transitivePeerDependencies:
       - '@deepseek-ai/dsh-invariants'
 
-  '@huaqiu/dsh-auth@0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))':
+  '@huaqiu/dsh-auth@0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-credentials': 0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis)
       '@deepseek-ai/dsh-home-paths': 0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
       '@deepseek-ai/dsh-host-webserver': link:packages/host/webserver
-      '@huaqiu/dsh-plugin-log': 0.8.5
+      '@huaqiu/dsh-plugin-log': 0.8.6
     transitivePeerDependencies:
       - '@deepseek-ai/dsh-invariants'
 
-  '@huaqiu/dsh-engineering-workbench@0.8.5(react@18.3.1)':
+  '@huaqiu/dsh-engineering-workbench@0.8.6(react@18.3.1)':
     dependencies:
-      '@huaqiu/dsh-plugin-utils': 0.8.5
+      '@huaqiu/dsh-plugin-utils': 0.8.6
       react: 18.3.1
       zod: 4.4.3
 
-  '@huaqiu/dsh-green-workbench@0.8.5(react@18.3.1)':
+  '@huaqiu/dsh-green-workbench@0.8.6(react@18.3.1)':
     dependencies:
       react: 18.3.1
 
-  '@huaqiu/dsh-hardware-ui@0.8.5(@deepseek-ai/cordis@vendor+cordis)(react@18.3.1)':
+  '@huaqiu/dsh-hardware-ui@0.8.6(@deepseek-ai/cordis@vendor+cordis)(react@18.3.1)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
-      '@huaqiu/dsh-plugin-utils': 0.8.5
+      '@huaqiu/dsh-plugin-utils': 0.8.6
       occt-import-js: 0.0.23
       react: 18.3.1
 
-  '@huaqiu/dsh-huaqiu-about@0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)':
+  '@huaqiu/dsh-huaqiu-about@0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-host-webserver': link:packages/host/webserver
 
-  '@huaqiu/dsh-kicad@0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-tools@packages+core+tools)':
+  '@huaqiu/dsh-kicad@0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-tools@packages+core+tools)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-tools': link:packages/core/tools
-      '@huaqiu/dsh-plugin-log': 0.8.5
+      '@huaqiu/dsh-plugin-log': 0.8.6
 
-  '@huaqiu/dsh-plugin-log@0.8.5': {}
+  '@huaqiu/dsh-plugin-log@0.8.6': {}
 
-  '@huaqiu/dsh-plugin-utils@0.8.5': {}
+  '@huaqiu/dsh-plugin-utils@0.8.6': {}
 
-  '@huaqiu/dsh-sidebar-entry@0.8.5': {}
+  '@huaqiu/dsh-sidebar-entry@0.8.6': {}
 
   '@huaqiu/dsh-tool-ecad-selection@0.1.0(@deepseek-ai/cordis@vendor+cordis)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
 
-  '@huaqiu/dsh-tool-kicad-schematic-gen@0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-tools@packages+core+tools)(@types/node@22.20.1)':
+  '@huaqiu/dsh-tool-kicad-schematic-gen@0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-tools@packages+core+tools)(@types/node@22.20.1)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-tools': link:packages/core/tools
       '@deepseek-ai/schemastery': link:vendor/schemastery
-      '@huaqiu/dsh-plugin-log': 0.8.5
-      '@huaqiu/dsh-plugin-utils': 0.8.5
-      '@huaqiu/dsh-sidebar-entry': 0.8.5
+      '@huaqiu/dsh-plugin-log': 0.8.6
+      '@huaqiu/dsh-plugin-utils': 0.8.6
+      '@huaqiu/dsh-sidebar-entry': 0.8.6
       '@huaqiu/part-search': 0.2.6
       fflate: 0.8.3
       kicad-sexpr-parser: 1.5.3
@@ -28179,47 +28179,47 @@ snapshots:
     transitivePeerDependencies:
       - '@types/node'
 
-  '@huaqiu/dsh-tool-part-search@0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-tools@packages+core+tools)':
+  '@huaqiu/dsh-tool-part-search@0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-tools@packages+core+tools)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-tools': link:packages/core/tools
-      '@huaqiu/dsh-plugin-log': 0.8.5
+      '@huaqiu/dsh-plugin-log': 0.8.6
       '@huaqiu/part-search': 0.2.8
 
-  '@huaqiu/dsh-tool-symbol-footprint@0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-tools@packages+core+tools)(@huaqiu/component-gen-app@0.8.5(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@huaqiu/dsh-artifacts@0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis)))(@huaqiu/dsh-auth@0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis)))(react@18.3.1)':
+  '@huaqiu/dsh-tool-symbol-footprint@0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-tools@packages+core+tools)(@huaqiu/component-gen-app@0.8.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@huaqiu/dsh-artifacts@0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis)))(@huaqiu/dsh-auth@0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis)))(react@18.3.1)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-home-paths': 0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
       '@deepseek-ai/dsh-tools': link:packages/core/tools
-      '@huaqiu/component-gen-app': 0.8.5(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@huaqiu/component-gen-server': 0.8.5(f8ea5b46d7331da6bc38c5969d3e9511)
-      '@huaqiu/dsh-artifacts': 0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
-      '@huaqiu/dsh-auth': 0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
-      '@huaqiu/dsh-plugin-log': 0.8.5
-      '@huaqiu/dsh-sidebar-entry': 0.8.5
+      '@huaqiu/component-gen-app': 0.8.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@huaqiu/component-gen-server': 0.8.6(c8148e1c48f593491e1139359bbbfaa9)
+      '@huaqiu/dsh-artifacts': 0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
+      '@huaqiu/dsh-auth': 0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
+      '@huaqiu/dsh-plugin-log': 0.8.6
+      '@huaqiu/dsh-sidebar-entry': 0.8.6
       react: 18.3.1
     transitivePeerDependencies:
       - '@deepseek-ai/dsh-credentials'
       - '@deepseek-ai/dsh-host-webserver'
       - '@deepseek-ai/dsh-invariants'
 
-  '@huaqiu/dsh-xiaoqiu@0.8.5(react@18.3.1)':
+  '@huaqiu/dsh-xiaoqiu@0.8.6(react@18.3.1)':
     dependencies:
       react: 18.3.1
 
-  '@huaqiu/ecad-renderer@0.2.7':
+  '@huaqiu/ecad-renderer@0.2.8':
     dependencies:
-      '@huaqiu/kicad-sexpr-parser': 0.1.3
+      '@huaqiu/kicad-sexpr-parser': 0.1.4
       immutable: 5.2.1
       jszip: 3.10.1
 
-  '@huaqiu/hardware-artifacts@0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-ptc-runtime@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-sandbox@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-session@packages+core+session)))(@deepseek-ai/dsh-sandbox-policy@packages+sandbox+sandbox-policy)(@deepseek-ai/dsh-sandbox@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-session@packages+core+session))(@deepseek-ai/dsh-scope@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/dsh-system-prompt@packages+core+system-prompt)(@deepseek-ai/dsh-user-approval@packages+interaction+user-approval)(@deepseek-ai/dsh-working-directory@packages+session+working-directory)':
+  '@huaqiu/hardware-artifacts@0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-ptc-runtime@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-sandbox@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-session@packages+core+session)))(@deepseek-ai/dsh-sandbox-policy@packages+sandbox+sandbox-policy)(@deepseek-ai/dsh-sandbox@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-session@packages+core+session))(@deepseek-ai/dsh-scope@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/dsh-system-prompt@packages+core+system-prompt)(@deepseek-ai/dsh-user-approval@packages+interaction+user-approval)(@deepseek-ai/dsh-working-directory@packages+session+working-directory)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-host-webserver': link:packages/host/webserver
       '@deepseek-ai/dsh-tools': 0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-ptc-runtime@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-sandbox@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-session@packages+core+session)))(@deepseek-ai/dsh-sandbox-policy@packages+sandbox+sandbox-policy)(@deepseek-ai/dsh-sandbox@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-session@packages+core+session))(@deepseek-ai/dsh-scope@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/dsh-system-prompt@packages+core+system-prompt)(@deepseek-ai/dsh-user-approval@packages+interaction+user-approval)(@deepseek-ai/dsh-working-directory@packages+session+working-directory)
       '@deepseek-ai/schemastery': link:vendor/schemastery
-      '@huaqiu/dsh-plugin-utils': 0.8.5
+      '@huaqiu/dsh-plugin-utils': 0.8.6
       fflate: 0.8.3
     transitivePeerDependencies:
       - '@deepseek-ai/dsh-agent'
@@ -28233,23 +28233,23 @@ snapshots:
       - '@deepseek-ai/dsh-user-approval'
       - '@deepseek-ai/dsh-working-directory'
 
-  '@huaqiu/hardware-engineering@0.8.5(809c59fe1ea45329d95782fbf6a3d3bf)':
+  '@huaqiu/hardware-engineering@0.8.6(e9d1d2c7f2e30faa2857880018c34a7d)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
-      '@huaqiu/dsh-analytics': 0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-tools@packages+core+tools)
-      '@huaqiu/dsh-artifacts': 0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
-      '@huaqiu/dsh-auth': 0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
-      '@huaqiu/dsh-engineering-workbench': 0.8.5(react@18.3.1)
-      '@huaqiu/dsh-green-workbench': 0.8.5(react@18.3.1)
-      '@huaqiu/dsh-hardware-ui': 0.8.5(@deepseek-ai/cordis@vendor+cordis)(react@18.3.1)
-      '@huaqiu/dsh-huaqiu-about': 0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)
-      '@huaqiu/dsh-kicad': 0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-tools@packages+core+tools)
+      '@huaqiu/dsh-analytics': 0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-tools@packages+core+tools)
+      '@huaqiu/dsh-artifacts': 0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
+      '@huaqiu/dsh-auth': 0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))
+      '@huaqiu/dsh-engineering-workbench': 0.8.6(react@18.3.1)
+      '@huaqiu/dsh-green-workbench': 0.8.6(react@18.3.1)
+      '@huaqiu/dsh-hardware-ui': 0.8.6(@deepseek-ai/cordis@vendor+cordis)(react@18.3.1)
+      '@huaqiu/dsh-huaqiu-about': 0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)
+      '@huaqiu/dsh-kicad': 0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-tools@packages+core+tools)
       '@huaqiu/dsh-tool-ecad-selection': 0.1.0(@deepseek-ai/cordis@vendor+cordis)
-      '@huaqiu/dsh-tool-kicad-schematic-gen': 0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-tools@packages+core+tools)(@types/node@22.20.1)
-      '@huaqiu/dsh-tool-part-search': 0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-tools@packages+core+tools)
-      '@huaqiu/dsh-tool-symbol-footprint': 0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-tools@packages+core+tools)(@huaqiu/component-gen-app@0.8.5(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@huaqiu/dsh-artifacts@0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis)))(@huaqiu/dsh-auth@0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis)))(react@18.3.1)
-      '@huaqiu/dsh-xiaoqiu': 0.8.5(react@18.3.1)
-      '@huaqiu/hardware-artifacts': 0.8.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-ptc-runtime@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-sandbox@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-session@packages+core+session)))(@deepseek-ai/dsh-sandbox-policy@packages+sandbox+sandbox-policy)(@deepseek-ai/dsh-sandbox@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-session@packages+core+session))(@deepseek-ai/dsh-scope@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/dsh-system-prompt@packages+core+system-prompt)(@deepseek-ai/dsh-user-approval@packages+interaction+user-approval)(@deepseek-ai/dsh-working-directory@packages+session+working-directory)
+      '@huaqiu/dsh-tool-kicad-schematic-gen': 0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-tools@packages+core+tools)(@types/node@22.20.1)
+      '@huaqiu/dsh-tool-part-search': 0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-tools@packages+core+tools)
+      '@huaqiu/dsh-tool-symbol-footprint': 0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-tools@packages+core+tools)(@huaqiu/component-gen-app@0.8.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@huaqiu/dsh-artifacts@0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis)))(@huaqiu/dsh-auth@0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-credentials@0.2.2-rc.1(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-invariants@0.1.0-rc.8(@deepseek-ai/cordis@vendor+cordis)))(react@18.3.1)
+      '@huaqiu/dsh-xiaoqiu': 0.8.6(react@18.3.1)
+      '@huaqiu/hardware-artifacts': 0.8.6(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-ptc-runtime@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-sandbox@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-session@packages+core+session)))(@deepseek-ai/dsh-sandbox-policy@packages+sandbox+sandbox-policy)(@deepseek-ai/dsh-sandbox@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-session@packages+core+session))(@deepseek-ai/dsh-scope@0.2.1-rc.5(@deepseek-ai/cordis@vendor+cordis))(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/dsh-system-prompt@packages+core+system-prompt)(@deepseek-ai/dsh-user-approval@packages+interaction+user-approval)(@deepseek-ai/dsh-working-directory@packages+session+working-directory)
     transitivePeerDependencies:
       - '@deepseek-ai/dsh-agent'
       - '@deepseek-ai/dsh-credentials'
@@ -28269,9 +28269,9 @@ snapshots:
       - '@types/node'
       - react
 
-  '@huaqiu/kicad-sexpr-parser@0.1.3': {}
-
   '@huaqiu/kicad-sexpr-parser@0.1.4': {}
+
+  '@huaqiu/kicad-sexpr-parser@0.1.5': {}
 
   '@huaqiu/part-search@0.2.6': {}
 
