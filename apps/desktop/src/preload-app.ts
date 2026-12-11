@@ -14,9 +14,13 @@ import { createDesktopBrowserBridge } from './preload-browser.ts'
 import { registerPlaceOrderHandler } from './preload-place-order.ts'
 import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
 
-function createProductApi(): DshDesktopProductApi {
+function createProductApi(options: { readonly setupWindow: boolean }): DshDesktopProductApi {
   return {
     protocolVersion: 1,
+    // Declared in every window of this shell: the page uses it to decide whether
+    // the workspace may answer an installer handoff at all (it may not, when a
+    // dedicated setup window owns that).
+    toolchainSetupWindow: true,
     fileActions: {
       save: request => ipcRenderer.invoke(DESKTOP_IPC.fileSave, request) as Promise<FileSaveResult>,
       readClipboardImage: url => ipcRenderer.invoke(DESKTOP_IPC.clipboardImageRead, url) as
@@ -36,6 +40,17 @@ function createProductApi(): DshDesktopProductApi {
     },
     deviceInfo: () => ipcRenderer.invoke(DESKTOP_IPC.deviceInfo) as Promise<string>,
     registerPlaceOrder: handler => registerPlaceOrderHandler(handler),
+    // The exits exist only in the setup document; the workspace window has its
+    // own ways to close and focus, and offering it these would be a promise with
+    // nothing behind it.
+    ...(options.setupWindow
+      ? {
+        toolchainSetup: {
+          close: () => ipcRenderer.invoke(DESKTOP_IPC.toolchainSetupClose) as Promise<void>,
+          openWorkspace: () => ipcRenderer.invoke(DESKTOP_IPC.toolchainSetupOpenWorkspace) as Promise<void>,
+        },
+      }
+      : {}),
     keyboard: {
       closeWindow: revision => ipcRenderer.invoke(DESKTOP_IPC.shortcutsCloseWindow, revision) as Promise<void>,
       subscribe: (listener) => {
@@ -127,7 +142,8 @@ markDocumentPlatform()
 syncWindowFullscreen()
 syncNativeTheme()
 // Main-process IPC also verifies the owning window and top frame.
-contextBridge.exposeInMainWorld('dshDesktop', location.protocol === `${SCHEME}:` && location.hostname === 'app' && process.isMainFrame ? createProductApi() : { protocolVersion: 1 })
+const setupDocument = new URLSearchParams(location.search).get('hardware-toolchain-setup') === '1'
+contextBridge.exposeInMainWorld('dshDesktop', location.protocol === `${SCHEME}:` && location.hostname === 'app' && process.isMainFrame ? createProductApi({ setupWindow: setupDocument }) : { protocolVersion: 1 })
 
 if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
   contextBridge.exposeInMainWorld('__DSH_LOCALE__', {

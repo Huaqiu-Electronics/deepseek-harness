@@ -40,6 +40,7 @@ import { readDeviceInfo } from './device-info.ts'
 import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
 import type { DesktopMessages } from './locale.ts'
 import { claimDesktopSingleInstance } from './single-instance.ts'
+import { DesktopToolchainSetupWindow, TOOLCHAIN_SETUP_ARG } from './toolchain-setup-window.ts'
 import { bootstrapDesktopIdentity } from './electron-identity.ts'
 import { desktopUpdateChannel } from './update-channel.ts'
 import { DesktopUpdateCoordinator } from './update-coordinator.ts'
@@ -75,6 +76,23 @@ import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 
 let focusPrimaryWindow = (): void => {}
+/**
+ * Open (or raise) the dedicated toolchain setup window, once `main()` has wired it.
+ *
+ * A second launch may carry the installer's flag: the installer starts a second
+ * process when DSH is already running, that process hands the lock back and
+ * quits, and the request has to reach this one. The renderer's idle beat delivers
+ * the file; this is what puts the window in front of the user.
+ */
+let requestToolchainSetup = (): void => {}
+/**
+ * Does this web contents belong to the dedicated setup window?
+ *
+ * Two of this application's own documents are allowed to reach the Host and ask
+ * for shell facts; every other frame is not. Replaced once `main()` builds the
+ * window, so a callback registered earlier still asks the live owner.
+ */
+let ownsToolchainSetup = (_webContentsId: number): boolean => false
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
 let shuttingDown = false
 /**
@@ -480,7 +498,7 @@ async function main(): Promise<void> {
   // toolchains. The request itself is a versioned handoff file the hardware
   // capability reads (and the capability opens the setup page), so the shell's
   // job is only to put this window in front of the installer it replaces.
-  let raiseForHardwareSetup = process.platform === 'win32' && process.argv.includes('--hardware-toolchain-setup')
+  let raiseForHardwareSetup = process.platform === 'win32' && process.argv.includes(TOOLCHAIN_SETUP_ARG)
   let shellInstallerOwnsQuit = false
   let requireCleanStop = false
   let updateStoppedHost = false
@@ -866,6 +884,27 @@ async function main(): Promise<void> {
     reportFatal(new Error(message), 'web-boot')
   })
 
+  /**
+   * The setup window's two exits.
+   *
+   * Accepted from that window and no other: the workspace has its own ways to
+   * close and focus, and a page that could close the setup window from afar would
+   * be hiding a user's installation run without their asking.
+   */
+  const assertSetupSender = (event: IpcMainInvokeEvent): void => {
+    assertDesktopSender(event, ['app'])
+    if (!toolchainSetup.owns(event.sender.id)) throw new Error('dsh desktop: rejected toolchain window command')
+  }
+  ipcMain.handle(DESKTOP_IPC.toolchainSetupClose, (event) => {
+    assertSetupSender(event)
+    toolchainSetup.close()
+  })
+  ipcMain.handle(DESKTOP_IPC.toolchainSetupOpenWorkspace, (event) => {
+    assertSetupSender(event)
+    focusPrimaryWindow()
+    toolchainSetup.close()
+  })
+
   ipcMain.handle(DESKTOP_IPC.browserAcquire, (event, workspace: unknown) => {
     assertProductSender(event)
     return browserGuests.acquire(event.sender, workspace)
@@ -876,7 +915,11 @@ async function main(): Promise<void> {
   })
 
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*', 'wss://127.0.0.1/*'] }, (details, callback) => {
-    if (hostUrl === undefined || hostCookie === undefined || details.webContentsId !== mainWindow?.webContents.id) {
+    // Two of this application's own documents may talk to the Host: the workspace
+    // and the dedicated setup window. Both are `dsh-app://app/` pages in this
+    // process, and both are useless without the Host's session cookie.
+    const owned = details.webContentsId === mainWindow?.webContents.id || ownsToolchainSetup(details.webContentsId)
+    if (hostUrl === undefined || hostCookie === undefined || !owned) {
       callback({})
       return
     }
@@ -915,7 +958,11 @@ async function main(): Promise<void> {
     if (source === 'light' || source === 'dark' || source === 'system') nativeTheme.themeSource = source
   })
   ipcMain.handle(DESKTOP_IPC.localeBootstrap, async (event) => {
-    if (event.sender !== mainWindow?.webContents || event.senderFrame !== mainWindow.webContents.mainFrame
+    // The setup window reads the same preference as the workspace: it is the same
+    // application and the same profile, and a window in another language would be
+    // the one thing a user cannot explain.
+    const owned = event.sender === mainWindow?.webContents || ownsToolchainSetup(event.sender.id)
+    if (!owned || event.senderFrame !== event.sender.mainFrame
       || new URL(event.senderFrame.url).origin !== new URL(applicationUrl).origin) {
       throw new Error('desktop welcome: rejected locale request from an unowned frame')
     }
@@ -1333,6 +1380,53 @@ async function main(): Promise<void> {
       window.hide()
     }
   }
+  /**
+   * The dedicated toolchain setup window (`docs/tasks/dedicated-window.md`).
+   *
+   * A second window in this process, on the same `dsh-app://app/` document with
+   * the flag the client plugin keys its dedicated presentation on. It is created
+   * lazily, so an ordinary launch never pays for it, and closing it leaves the
+   * application and any running download untouched.
+   */
+  const toolchainSetup = new DesktopToolchainSetupWindow({
+    applicationUrl,
+    create: () => {
+      const window = createWindow(appPreload, false, false)
+      // The page's own title is a build-profile label; this window is one thing.
+      window.setTitle(DESKTOP_PRODUCT_NAME)
+      window.on('page-title-updated', (event) => { event.preventDefault() })
+      // Sized for the one surface it shows, so the installer's handoff does not
+      // land in a full workspace-sized frame with nothing in it.
+      window.setMinimumSize(560, 520)
+      window.setSize(720, 700)
+      window.setMenuBarVisibility(false)
+      window.center()
+      return window
+    },
+  })
+  ownsToolchainSetup = (webContentsId: number): boolean => toolchainSetup.owns(webContentsId)
+
+  /** Open (or raise) the setup window; failures are reported, never hidden. */
+  const openToolchainSetup = (): void => {
+    if (quitting || recovery.active) return
+    void toolchainSetup.open().catch((error: unknown) => { reportFatal(error, 'renderer') })
+  }
+
+  /**
+   * Someone asked for toolchain setup: the installer's flag, or a second launch.
+   *
+   * Before the workspace exists there is no Host to load the window against, so
+   * the request is left to `enterWorkspace`, which opens the window right after
+   * the workspace — and keeps the workspace behind it instead of making the user
+   * find the page.
+   */
+  const requestSetup = (): void => {
+    if (quitting) return
+    if (!enteredWorkspace) { raiseForHardwareSetup = true; return }
+    openToolchainSetup()
+  }
+  requestToolchainSetup = requestSetup
+
   const createMainWindow = (): BrowserWindow => {
     const window = createWindow(appPreload, false, true)
     mainWindow = window
@@ -1392,10 +1486,14 @@ async function main(): Promise<void> {
     // The page moves keyboard focus onto its own body once the shell hands the window over.
     window.webContents.send(DESKTOP_IPC.enterWorkspace)
     if (raiseAfterUpdate || raiseForHardwareSetup) {
+      const forToolchains = raiseForHardwareSetup
       raiseAfterUpdate = false
       raiseForHardwareSetup = false
       window.moveTop()
       window.focus()
+      // The installer asked for toolchains, not for the workspace: the setup
+      // window opens *after* the workspace is raised, so it keeps the focus (§3).
+      if (forToolchains) requestToolchainSetup()
     }
     if (activate && development && process.env.DSH_DESKTOP_OPEN_DEVTOOLS !== '0') {
       window.webContents.openDevTools({ mode: 'detach' })
@@ -1545,7 +1643,12 @@ async function main(): Promise<void> {
   publishUpdate(updateState)
 }
 
-const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
+const ownsDesktopInstance = claimDesktopSingleInstance(app, (argv) => {
+  focusPrimaryWindow()
+  // The installer's second launch carries the flag: the primary process owns the
+  // window, so it opens it instead of letting the second process provision.
+  if (argv.includes(TOOLCHAIN_SETUP_ARG)) requestToolchainSetup()
+})
 
 if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
   const message = error instanceof Error ? error.message : String(error)

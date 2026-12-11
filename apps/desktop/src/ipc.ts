@@ -20,6 +20,8 @@ export const DESKTOP_IPC = {
   shortcutsRecording: 'dsh-desktop:shortcuts-recording',
   boot: 'dsh-desktop:boot',
   enterWorkspace: 'dsh-desktop:enter-workspace',
+  toolchainSetupClose: 'dsh-desktop:toolchain-setup-close',
+  toolchainSetupOpenWorkspace: 'dsh-desktop:toolchain-setup-open-workspace',
   onboardingActive: 'dsh-desktop:onboarding-active',
   onboardingApiKey: 'dsh-desktop:onboarding-api-key',
   bootFailed: 'dsh-desktop:boot-failed',
@@ -112,6 +114,28 @@ export interface DshDesktopProductApi {
    * @returns withdrawal of the registration, called when the plugin unloads.
    */
   registerPlaceOrder(handler: () => boolean): () => void
+  /**
+   * The dedicated toolchain setup window's two exits (`docs/tasks/dedicated-window.md` §5).
+   *
+   * Both are window lifecycle only: neither cancels an installation, because a
+   * closed dialog must not interrupt a download. Rejected for any other window.
+   * Absent outside the setup document: the workspace has no such exits to offer.
+   */
+  readonly toolchainSetup?: {
+    /** Close the setup window, leaving the application and its jobs running. */
+    close(): Promise<void>
+    /** Reveal the workspace and close the setup window. */
+    openWorkspace(): Promise<void>
+  }
+  /**
+   * This build opens a dedicated window for the installer's toolchain handoff.
+   *
+   * Declared so the page does not have to guess: the workspace's own onboarding
+   * step answers handoffs only on a shell that has no setup window (the Web
+   * frontend, or an older build). Two surfaces answering one request would be
+   * two owners of one installation run.
+   */
+  readonly toolchainSetupWindow: boolean
   readonly updates: {
     readonly channels: DesktopChannelBridge
     status(): Promise<DesktopUpdatePresentation>
