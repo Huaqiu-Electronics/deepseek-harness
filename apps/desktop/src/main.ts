@@ -40,7 +40,7 @@ import { readDeviceInfo } from './device-info.ts'
 import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
 import type { DesktopMessages } from './locale.ts'
 import { claimDesktopSingleInstance } from './single-instance.ts'
-import { DesktopToolchainSetupWindow, TOOLCHAIN_SETUP_ARG } from './toolchain-setup-window.ts'
+import { isToolchainSetupLaunch, isToolchainSetupUrl, toolchainSetupUrl } from './toolchain-setup-route.ts'
 import { bootstrapDesktopIdentity } from './electron-identity.ts'
 import { desktopUpdateChannel } from './update-channel.ts'
 import { DesktopUpdateCoordinator } from './update-coordinator.ts'
@@ -77,22 +77,14 @@ import { DesktopBackgroundNotice } from './background-notice.ts'
 
 let focusPrimaryWindow = (): void => {}
 /**
- * Open (or raise) the dedicated toolchain setup window, once `main()` has wired it.
+ * Put the application's window on the Hardware Environment surface.
  *
  * A second launch may carry the installer's flag: the installer starts a second
  * process when DSH is already running, that process hands the lock back and
  * quits, and the request has to reach this one. The renderer's idle beat delivers
- * the file; this is what puts the window in front of the user.
+ * the file; this is what puts the surface in front of the user.
  */
 let requestToolchainSetup = (): void => {}
-/**
- * Does this web contents belong to the dedicated setup window?
- *
- * Two of this application's own documents are allowed to reach the Host and ask
- * for shell facts; every other frame is not. Replaced once `main()` builds the
- * window, so a callback registered earlier still asks the live owner.
- */
-let ownsToolchainSetup = (_webContentsId: number): boolean => false
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
 let shuttingDown = false
 /**
@@ -498,7 +490,12 @@ async function main(): Promise<void> {
   // toolchains. The request itself is a versioned handoff file the hardware
   // capability reads (and the capability opens the setup page), so the shell's
   // job is only to put this window in front of the installer it replaces.
-  let raiseForHardwareSetup = process.platform === 'win32' && process.argv.includes(TOOLCHAIN_SETUP_ARG)
+  let raiseForHardwareSetup = process.platform === 'win32' && isToolchainSetupLaunch(process.argv)
+  // How long the setup document gets to mount before its markers are read back.
+  // The check runs *after* the window is handed to the page, so it never delays a
+  // launch: with the handoff in front of it, a 120 s deadline here made every setup
+  // launch wait the whole deadline before the client would boot at all.
+  const SETUP_SURFACE_TIMEOUT_MS = 30_000
   let shellInstallerOwnsQuit = false
   let requireCleanStop = false
   let updateStoppedHost = false
@@ -728,7 +725,11 @@ async function main(): Promise<void> {
 
   const reconcileBackend = (): Promise<void> => {
     startup ??= (async () => {
-      await navigateMain(applicationUrl)
+      // Preload the document the launch will actually use. A setup launch preloads
+      // the surface URL; loading the workspace first and then navigating to the
+      // surface booted the whole client twice and left the window blank for the
+      // second boot (measured: 5 s of workspace, then 120 s behind the handoff).
+      await navigateMain(raiseForHardwareSetup ? setupSurfaceUrl : applicationUrl)
       await backend.start(async () => {
         await Promise.all([manager.applyRelease(), prepareHostEnvironment()])
       })
@@ -885,24 +886,37 @@ async function main(): Promise<void> {
   })
 
   /**
-   * The setup window's two exits.
+   * The setup surface's two exits.
    *
-   * Accepted from that window and no other: the workspace has its own ways to
-   * close and focus, and a page that could close the setup window from afar would
-   * be hiding a user's installation run without their asking.
+   * Accepted from the primary window while it is showing the setup document, and
+   * from nothing else: a page that could close or navigate the window from afar
+   * would be hiding a user's installation run without their asking.
    */
   const assertSetupSender = (event: IpcMainInvokeEvent): void => {
     assertDesktopSender(event, ['app'])
-    if (!toolchainSetup.owns(event.sender.id)) throw new Error('dsh desktop: rejected toolchain window command')
+    const window = mainWindow
+    if (!setupSurfaceActive || window === undefined || window.isDestroyed()
+      || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) {
+      throw new Error('dsh desktop: rejected toolchain window command')
+    }
   }
   ipcMain.handle(DESKTOP_IPC.toolchainSetupClose, (event) => {
     assertSetupSender(event)
-    toolchainSetup.close()
+    // Closing the surface is not stopping the work: the Host and any running
+    // download keep going, and the tray brings the window back.
+    mainWindow?.hide()
   })
-  ipcMain.handle(DESKTOP_IPC.toolchainSetupOpenWorkspace, (event) => {
+  ipcMain.handle(DESKTOP_IPC.toolchainSetupOpenWorkspace, async (event) => {
     assertSetupSender(event)
-    focusPrimaryWindow()
-    toolchainSetup.close()
+    setupSurfaceActive = false
+    await navigateMain(applicationUrl)
+    const window = mainWindow
+    if (window !== undefined && !window.isDestroyed()) {
+      // Back to the workspace's own window: the dialog frame was borrowed from it.
+      applyWorkspaceFrame(window)
+      window.show()
+      window.focus()
+    }
   })
 
   ipcMain.handle(DESKTOP_IPC.browserAcquire, (event, workspace: unknown) => {
@@ -915,14 +929,11 @@ async function main(): Promise<void> {
   })
 
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*', 'wss://127.0.0.1/*'] }, (details, callback) => {
-    // Two of this application's own documents may talk to the Host: the workspace
-    // and the dedicated setup window. Both are `dsh-app://app/` pages in this
-    // process, and both are useless without the Host's session cookie.
-    // `webContentsId` is absent for requests Electron cannot attribute to a
-    // frame; such a request belongs to no document of ours.
-    const senderId = details.webContentsId
-    const owned = senderId !== undefined
-      && (senderId === mainWindow?.webContents.id || ownsToolchainSetup(senderId))
+    // The workspace and the setup surface are the same window and the same
+    // document, so there is exactly one document to authenticate here. A request
+    // Electron cannot attribute to a frame (`webContentsId` absent) belongs to no
+    // document of ours.
+    const owned = details.webContentsId !== undefined && details.webContentsId === mainWindow?.webContents.id
     if (hostUrl === undefined || hostCookie === undefined || !owned) {
       callback({})
       return
@@ -962,10 +973,10 @@ async function main(): Promise<void> {
     if (source === 'light' || source === 'dark' || source === 'system') nativeTheme.themeSource = source
   })
   ipcMain.handle(DESKTOP_IPC.localeBootstrap, async (event) => {
-    // The setup window reads the same preference as the workspace: it is the same
-    // application and the same profile, and a window in another language would be
-    // the one thing a user cannot explain.
-    const owned = event.sender === mainWindow?.webContents || ownsToolchainSetup(event.sender.id)
+    // The setup surface reads the same preference as the workspace: it is the same
+    // window, the same application and the same profile, and a page in another
+    // language would be the one thing a user cannot explain.
+    const owned = event.sender === mainWindow?.webContents
     if (!owned || event.senderFrame !== event.sender.mainFrame
       || new URL(event.senderFrame.url).origin !== new URL(applicationUrl).origin) {
       throw new Error('desktop welcome: rejected locale request from an unowned frame')
@@ -1385,49 +1396,120 @@ async function main(): Promise<void> {
     }
   }
   /**
-   * The dedicated toolchain setup window (`docs/tasks/dedicated-window.md`).
+   * The Hardware Environment surface (`toolchain-setup-route.ts`).
    *
-   * A second window in this process, on the same `dsh-app://app/` document with
-   * the flag the client plugin keys its dedicated presentation on. It is created
-   * lazily, so an ordinary launch never pays for it, and closing it leaves the
-   * application and any running download untouched.
+   * One window, one document: the installer's launch loads the workspace URL
+   * carrying `hardware-toolchain-setup=1`, and **Open DSH** navigates that same
+   * window back. This replaced a second `BrowserWindow`, which needed a second
+   * document authentication, could open behind the workspace, and asked two
+   * renderers which of them owned the installation. The Host is still the single
+   * provisioning owner; the window is only where the page is drawn.
    */
-  const toolchainSetup = new DesktopToolchainSetupWindow({
-    applicationUrl,
-    create: () => {
-      const window = createWindow(appPreload, false, false)
-      // The page's own title is a build-profile label; this window is one thing.
-      window.setTitle(DESKTOP_PRODUCT_NAME)
-      window.on('page-title-updated', (event) => { event.preventDefault() })
-      // Sized for the one surface it shows, so the installer's handoff does not
-      // land in a full workspace-sized frame with nothing in it.
-      window.setMinimumSize(560, 520)
-      window.setSize(720, 700)
-      window.setMenuBarVisibility(false)
+  let setupSurfaceActive = false
+  const setupSurfaceUrl = toolchainSetupUrl(applicationUrl)
+  /**
+   * Window geometry for the setup surface.
+   *
+   * The surface now fills the window — one dialog, no workspace behind it — which
+   * only reads as a dialog if the *window* is dialog-sized. Left at the workspace's
+   * 1280×820 it would be a very wide dialog with nothing to put in it; left at what
+   * the user had before Open DSH it would lose their layout. So the workspace
+   * bounds are remembered once and restored when the window goes back to work.
+   */
+  const SETUP_WINDOW_SIZE = { width: 720, height: 580 } as const
+  const WORKSPACE_WINDOW_SIZE = { width: 1280, height: 820 } as const
+  let workspaceBounds: { x: number; y: number; width: number; height: number } | undefined
+  const applySetupFrame = (window: BrowserWindow): void => {
+    workspaceBounds ??= window.getBounds()
+    // A maximized or fullscreen workspace would otherwise carry its frame over to
+    // a dialog that has no business being that large.
+    if (window.isFullScreen()) window.setFullScreen(false)
+    if (window.isMaximized()) window.unmaximize()
+    window.setMinimumSize(560, 420)
+    window.setSize(SETUP_WINDOW_SIZE.width, SETUP_WINDOW_SIZE.height)
+    window.center()
+  }
+  const applyWorkspaceFrame = (window: BrowserWindow): void => {
+    const bounds = workspaceBounds
+    workspaceBounds = undefined
+    window.setMinimumSize(520, 600)
+    if (bounds === undefined) {
+      window.setSize(WORKSPACE_WINDOW_SIZE.width, WORKSPACE_WINDOW_SIZE.height)
       window.center()
-      return window
-    },
-  })
-  ownsToolchainSetup = (webContentsId: number): boolean => toolchainSetup.owns(webContentsId)
+      return
+    }
+    window.setBounds(bounds)
+  }
+  /**
+   * Prove the document the window landed on is the setup surface, not the workspace.
+   *
+   * A wrong route here has no loud failure of its own: the window opens, it looks
+   * like DSH, and the user's components are never offered (the defect this route
+   * replaced). The check therefore reads back the URL, the desktop bridge that only
+   * the setup document receives, and the two DOM markers — the surface itself and
+   * the workspace onboarding modal that must *not* be in this document.
+   */
+  const verifySetupSurface = async (window: BrowserWindow): Promise<void> => {
+    const observed = await window.webContents.executeJavaScript(`new Promise(resolve => {
+      const deadline = Date.now() + ${SETUP_SURFACE_TIMEOUT_MS}
+      const sample = () => ({
+        url: location.href,
+        bridge: typeof window.dshDesktop?.toolchainSetup?.close === 'function',
+        surface: document.querySelector('[data-hardware-setup-window]') !== null,
+        onboarding: document.querySelector('[data-hardware-toolchain-onboarding]') !== null,
+      })
+      const poll = () => {
+        const state = sample()
+        if (state.surface || state.onboarding || Date.now() > deadline) resolve(state)
+        else setTimeout(poll, 50)
+      }
+      poll()
+    })`).catch((error: unknown) => {
+      console.warn('desktop setup surface: inspection failed', error)
+      return undefined
+    })
+    if (observed === undefined) return
+    console.info('desktop setup surface', observed)
+    if (!isToolchainSetupUrl(observed.url) || !observed.bridge || observed.onboarding) {
+      reportFatal(new Error(`Desktop setup surface did not open: ${JSON.stringify(observed)}`), 'renderer')
+      return
+    }
+    if (!observed.surface) {
+      // A wrong document is a fault; a page that has not mounted yet is a delay.
+      // The renderer's own boot decides when the plugin bundle arrives.
+      console.warn('desktop setup surface: the surface has not mounted yet', observed.url)
+    }
+  }
 
-  /** Open (or raise) the setup window; failures are reported, never hidden. */
-  const openToolchainSetup = (): void => {
+  /** Show the setup surface in the primary window, creating nothing. */
+  const showSetupSurface = async (): Promise<void> => {
     if (quitting || recovery.active) return
-    void toolchainSetup.open().catch((error: unknown) => { reportFatal(error, 'renderer') })
+    const window = mainWindow
+    if (window === undefined || window.isDestroyed()) {
+      // No workspace yet: `enterWorkspace` loads the surface instead of it.
+      raiseForHardwareSetup = true
+      return
+    }
+    setupSurfaceActive = true
+    await navigateMain(setupSurfaceUrl)
+    if (quitting || recovery.active || window.isDestroyed()) return
+    applySetupFrame(window)
+    window.show()
+    window.focus()
+    void verifySetupSurface(window)
   }
 
   /**
    * Someone asked for toolchain setup: the installer's flag, or a second launch.
    *
-   * Before the workspace exists there is no Host to load the window against, so
-   * the request is left to `enterWorkspace`, which opens the window right after
-   * the workspace — and keeps the workspace behind it instead of making the user
-   * find the page.
+   * Before the workspace exists the Host is not ready, so the request is left to
+   * `enterWorkspace`, which loads the surface itself rather than a workspace the
+   * user did not ask to see.
    */
   const requestSetup = (): void => {
     if (quitting) return
     if (!enteredWorkspace) { raiseForHardwareSetup = true; return }
-    openToolchainSetup()
+    void showSetupSurface().catch((error: unknown) => { reportFatal(error, 'renderer') })
   }
   requestToolchainSetup = requestSetup
 
@@ -1479,25 +1561,31 @@ async function main(): Promise<void> {
     })
     return window
   }
-  const enterWorkspace = async ({ activate = true }: { activate?: boolean } = {}): Promise<void> => {
+  const enterWorkspace = async ({ activate = true, setup = false }: { activate?: boolean; setup?: boolean } = {}): Promise<void> => {
     if (quitting) return
     const window = mainWindow ?? createMainWindow()
-    await navigateMain(applicationUrl)
+    setupSurfaceActive = setup
+    await navigateMain(setup ? setupSurfaceUrl : applicationUrl)
     if (isQuitting() || recovery.active || window.isDestroyed()) return
+    if (setup) applySetupFrame(window)
     if (activate) window.show()
     else window.showInactive()
     enteredWorkspace = true
     // The page moves keyboard focus onto its own body once the shell hands the window over.
     window.webContents.send(DESKTOP_IPC.enterWorkspace)
+    // The renderer's boot waits for that message, so the route proof runs *after*
+    // it. Awaiting the proof first (as this did) held the message back until the
+    // check's own deadline expired, and the surface appeared only after 120 s.
+    if (setup) void verifySetupSurface(window)
     if (raiseAfterUpdate || raiseForHardwareSetup) {
       const forToolchains = raiseForHardwareSetup
       raiseAfterUpdate = false
       raiseForHardwareSetup = false
       window.moveTop()
       window.focus()
-      // The installer asked for toolchains, not for the workspace: the setup
-      // window opens *after* the workspace is raised, so it keeps the focus (§3).
-      if (forToolchains) requestToolchainSetup()
+      // A launch that asked for toolchains already loaded the surface, and a
+      // second installer invocation navigates this same window to it (§2).
+      if (forToolchains && !setup) requestToolchainSetup()
     }
     if (activate && development && process.env.DSH_DESKTOP_OPEN_DEVTOOLS !== '0') {
       window.webContents.openDevTools({ mode: 'detach' })
@@ -1514,7 +1602,10 @@ async function main(): Promise<void> {
     writeDesktopLocaleCache(app.getPath('userData'), locale.id)
     windowsLanguage = locale.id
     refreshApplicationMenu()
-    await enterWorkspace()
+    // The installer's flag decides the *document*, not a second window.
+    const forToolchains = raiseForHardwareSetup
+    raiseForHardwareSetup = false
+    await enterWorkspace({ setup: forToolchains })
   }
   focusPrimaryWindow = () => {
     if (quitting) return
@@ -1651,7 +1742,7 @@ const ownsDesktopInstance = claimDesktopSingleInstance(app, (argv) => {
   focusPrimaryWindow()
   // The installer's second launch carries the flag: the primary process owns the
   // window, so it opens it instead of letting the second process provision.
-  if (argv.includes(TOOLCHAIN_SETUP_ARG)) requestToolchainSetup()
+  if (isToolchainSetupLaunch(argv)) requestToolchainSetup()
 })
 
 if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {

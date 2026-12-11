@@ -12,7 +12,6 @@
     "INSTALLER_BROWSE": "Procurar",
     "INSTALLER_LAUNCH": "Lançar agora",
     "INSTALLER_HARDWARE_TITLE": "Ambiente de hardware",
-    "INSTALLER_HARDWARE_LEAD": "Escolha os aplicativos a instalar com o Huaqiu DSH. O que já estiver instalado é reutilizado, e isso pode ser alterado depois nas Configurações.",
     "INSTALLER_HARDWARE_KICAD": "KiCad — instalar o aplicativo de design de PCB",
     "INSTALLER_HARDWARE_SOLIDCRAFT": "SolidCraft — instalar o aplicativo de design mecânico 3D",
     "INSTALLER_HARDWARE_WILL_LAUNCH": "O Huaqiu DSH será aberto na configuração do ambiente de hardware para concluir os componentes selecionados.",

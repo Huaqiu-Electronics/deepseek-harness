@@ -84,6 +84,17 @@ function Finish-Setup([Diagnostics.Process]$Process, [bool]$Launch, [string]$The
         Start-Sleep -Milliseconds 25
     }
     if ([InstallerCapture]::GetProp($window, 'HarnessInstaller.CompletedPercent').ToInt32() -ne 100) { throw 'Finish page replaced an incomplete progress bar' }
+    # The Hardware Environment components arrive checked, and the launch checkbox
+    # is only offered once none is selected (installer/pages.nsh, InstallerHardwareSync):
+    # a selection asks for the setup surface instead of a plain launch. These checks
+    # cover the launch flow, so clear the selection to bring that control back.
+    foreach ($component in @($copy.INSTALLER_HARDWARE_KICAD, $copy.INSTALLER_HARDWARE_SOLIDCRAFT)) {
+        $control = [InstallerCapture]::FindText($Process.Id, $component)
+        if ($control -eq [IntPtr]::Zero) { throw 'Hardware Environment component is missing from the completion page' }
+        if ([InstallerCapture]::SendMessage($control, 0xF0, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() -ne 0) {
+            [InstallerCapture]::Click($control)
+        }
+    }
     $checkbox = Wait-Control $Process $copy.INSTALLER_LAUNCH
     $state = [InstallerCapture]::SendMessage($checkbox, 0xF0, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32()
     if ($state -ne $expected.launchCheckboxState) { throw 'Unexpected launch checkbox default' }

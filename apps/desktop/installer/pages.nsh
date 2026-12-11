@@ -22,9 +22,12 @@ Var InstallerMinimizeButton
 Var InstallerCloseButton
 ; Hardware Environment section on the completion page (see InstallerHardwareSync).
 Var InstallerHardwareTitle
-Var InstallerHardwareLead
 Var InstallerKicad
 Var InstallerSolidcraft
+; Completion-page explanation ("DSH will open in setup"). Its own control, not the
+; welcome page's path status: the two have different alignment and heights, and
+; sharing one label is how the status text used to end up over the action row.
+Var InstallerSetupNote
 !include "${__FILEDIR__}\path.nsh"
 !include "${__FILEDIR__}\drawing.nsh"
 
@@ -77,17 +80,25 @@ Function InstallerCreate
     ${NSD_OnClick} $4 InstallerClose
     ${NSD_OnNotify} $4 InstallerPaintButton
 
-    ${NSD_CreateBitmap} 0 0 0 0 ""
-    Pop $4
-    !insertmacro InstallerPlace $4 0 ${INSTALLER_BRAND_Y} ${INSTALLER_WINDOW_SIZE} ${INSTALLER_BRAND_HEIGHT}
-    StrCpy $5 "brand"
-    ${If} $InstallerTheme == "dark"
-        StrCpy $5 "brand-dark"
-    ${EndIf}
-    ${If} $InstallerDpi <= 96
-        ${NSD_SetStretchedImage} $4 "$PLUGINSDIR\$5.bmp" $InstallerImage
+    ; The brand mark introduces the application, so it belongs to the welcome page.
+    ; The completion page is a short confirmation of the hardware selection and
+    ; starts straight with the Hardware Environment block instead of a logo.
+    ${If} $InstallerPhase != "success"
+        ${NSD_CreateBitmap} 0 0 0 0 ""
+        Pop $4
+        !insertmacro InstallerPlace $4 0 ${INSTALLER_BRAND_Y} ${INSTALLER_WINDOW_SIZE} ${INSTALLER_BRAND_HEIGHT}
+        StrCpy $5 "brand"
+        ${If} $InstallerTheme == "dark"
+            StrCpy $5 "brand-dark"
+        ${EndIf}
+        ${If} $InstallerDpi <= 96
+            ${NSD_SetStretchedImage} $4 "$PLUGINSDIR\$5.bmp" $InstallerImage
+        ${Else}
+            ${NSD_SetStretchedImage} $4 "$PLUGINSDIR\$5-2x.bmp" $InstallerImage
+        ${EndIf}
     ${Else}
-        ${NSD_SetStretchedImage} $4 "$PLUGINSDIR\$5-2x.bmp" $InstallerImage
+        ; The welcome page already freed its image; leave nothing stale to free.
+        StrCpy $InstallerImage ""
     ${EndIf}
 
     ${NSD_CreateLabel} 0 0 0 0 ""
@@ -170,21 +181,19 @@ Function InstallerCreate
     ; successful installation. The installer never provisions a toolchain — it
     ; records the selection in a versioned request and launches DSH with
     ; --hardware-toolchain-setup (docs/tasks/more-robust-way.md §1/§3).
+    ;
+    ; No logo and no paragraph before the options: the heading and the two rows
+    ; are the whole decision, and each row already says what it installs. The
+    ; explanation of what Finish will do sits above the action row instead.
     ${NSD_CreateLabel} 0 0 0 0 "$(INSTALLER_HARDWARE_TITLE)"
     Pop $InstallerHardwareTitle
-    !insertmacro InstallerPlace $InstallerHardwareTitle 64 52 472 24
+    !insertmacro InstallerPlace $InstallerHardwareTitle 64 52 472 22
     SendMessage $InstallerHardwareTitle ${WM_SETFONT} $InstallerFont 1
     !insertmacro InstallerControlColors $InstallerHardwareTitle
 
-    ${NSD_CreateLabel} 0 0 0 0 "$(INSTALLER_HARDWARE_LEAD)"
-    Pop $InstallerHardwareLead
-    !insertmacro InstallerPlace $InstallerHardwareLead 64 78 472 40
-    SendMessage $InstallerHardwareLead ${WM_SETFONT} $InstallerSmallFont 1
-    !insertmacro InstallerControlColors $InstallerHardwareLead
-
     ${NSD_CreateCheckbox} 0 0 0 0 "$(INSTALLER_HARDWARE_KICAD)"
     Pop $InstallerKicad
-    !insertmacro InstallerPlace $InstallerKicad 64 120 472 22
+    !insertmacro InstallerPlace $InstallerKicad 64 88 472 22
     SendMessage $InstallerKicad ${WM_SETFONT} $InstallerSmallFont 1
     !insertmacro InstallerControlColors $InstallerKicad
     ${NSD_OnNotify} $InstallerKicad InstallerPaintCheckbox
@@ -193,12 +202,21 @@ Function InstallerCreate
 
     ${NSD_CreateCheckbox} 0 0 0 0 "$(INSTALLER_HARDWARE_SOLIDCRAFT)"
     Pop $InstallerSolidcraft
-    !insertmacro InstallerPlace $InstallerSolidcraft 64 144 472 22
+    !insertmacro InstallerPlace $InstallerSolidcraft 64 112 472 22
     SendMessage $InstallerSolidcraft ${WM_SETFONT} $InstallerSmallFont 1
     !insertmacro InstallerControlColors $InstallerSolidcraft
     ${NSD_OnNotify} $InstallerSolidcraft InstallerPaintCheckbox
     ${NSD_OnClick} $InstallerSolidcraft InstallerHardwareClick
     ${NSD_Check} $InstallerSolidcraft
+
+    ; The completion page's own explanation: a static label wraps word by word, so
+    ; it is left aligned with no SS_CENTERIMAGE (which would clip the second line
+    ; to one centred row). It never shares a control with the path status.
+    ${NSD_CreateLabel} 0 0 0 0 ""
+    Pop $InstallerSetupNote
+    !insertmacro InstallerPlace $InstallerSetupNote 64 378 472 56
+    SendMessage $InstallerSetupNote ${WM_SETFONT} $InstallerSmallFont 1
+    !insertmacro InstallerControlColors $InstallerSetupNote
 
     ${NSD_CreateButton} 0 0 0 0 "$(INSTALLER_INSTALL)"
     Pop $InstallerButton
@@ -230,16 +248,17 @@ Function InstallerRender
     ShowWindow $InstallerLaunch 0
     ShowWindow $InstallerStatus 0
     ShowWindow $InstallerHardwareTitle 0
-    ShowWindow $InstallerHardwareLead 0
     ShowWindow $InstallerKicad 0
     ShowWindow $InstallerSolidcraft 0
+    ShowWindow $InstallerSetupNote 0
     ${If} $InstallerPhase == "success"
         ${NSD_SetText} $InstallerButton "$(INSTALLER_FINISH)"
-        ShowWindow $InstallerLaunch 5
         ShowWindow $InstallerHardwareTitle 5
-        ShowWindow $InstallerHardwareLead 5
         ShowWindow $InstallerKicad 5
         ShowWindow $InstallerSolidcraft 5
+        ; Exactly one of the launch checkbox and the explanation is visible; the
+        ; selection decides which. Neither the path status nor the path controls
+        ; belong to the completion page.
         Call InstallerHardwareSync
     ${Else}
         ${NSD_SetText} $InstallerButton "$(INSTALLER_INSTALL)"
@@ -315,7 +334,9 @@ FunctionEnd
 
 ; Keep the completion page honest about what Finish will do: a selection is a
 ; request to open DSH in setup, so the launch checkbox steps aside rather than
-; pretending it can be turned off.
+; pretending it can be turned off, and the explanation takes its place. The two
+; live in different bands of the page (438 and 378), so a half-updated page can
+; never show them on top of each other.
 Function InstallerHardwareClick
     Pop $0
     Call InstallerHardwareSync
@@ -333,13 +354,11 @@ Function InstallerHardwareSync
     ${If} $0 == ${BST_CHECKED}
     ${OrIf} $1 == ${BST_CHECKED}
         ShowWindow $InstallerLaunch 0
-        !insertmacro InstallerPlace $InstallerStatus 64 438 472 34
-        ${NSD_SetText} $InstallerStatus "$(INSTALLER_HARDWARE_WILL_LAUNCH)"
-        ShowWindow $InstallerStatus 5
+        ${NSD_SetText} $InstallerSetupNote "$(INSTALLER_HARDWARE_WILL_LAUNCH)"
+        ShowWindow $InstallerSetupNote 5
     ${Else}
-        ShowWindow $InstallerStatus 0
-        !insertmacro InstallerPlace $InstallerStatus 48 ${INSTALLER_STATUS_Y} 504 ${INSTALLER_STATUS_HEIGHT}
-        ${NSD_SetText} $InstallerStatus ""
+        ShowWindow $InstallerSetupNote 0
+        ${NSD_SetText} $InstallerSetupNote ""
         ShowWindow $InstallerLaunch 5
     ${EndIf}
     Pop $1

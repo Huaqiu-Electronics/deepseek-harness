@@ -17,10 +17,6 @@ import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
 function createProductApi(options: { readonly setupWindow: boolean }): DshDesktopProductApi {
   return {
     protocolVersion: 1,
-    // Declared in every window of this shell: the page uses it to decide whether
-    // the workspace may answer an installer handoff at all (it may not, when a
-    // dedicated setup window owns that).
-    toolchainSetupWindow: true,
     fileActions: {
       save: request => ipcRenderer.invoke(DESKTOP_IPC.fileSave, request) as Promise<FileSaveResult>,
       readClipboardImage: url => ipcRenderer.invoke(DESKTOP_IPC.clipboardImageRead, url) as

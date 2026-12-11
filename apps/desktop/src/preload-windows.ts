@@ -3,6 +3,7 @@ import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 import { ipcRenderer } from 'electron'
 import { DESKTOP_IPC } from './ipc.ts'
 import { installWindowsMenu } from './preload-menu.ts'
+import { isToolchainSetupUrl } from './toolchain-setup-route.ts'
 
 /** Install the Windows-only titlebar marker and observe application language and palette changes. */
 export function syncWindowsAppearance(): void {
@@ -17,7 +18,12 @@ export function syncWindowsAppearance(): void {
   const install = (): void => {
     mark()
     const root = document.documentElement
-    const menu = installWindowsMenu()
+    // The setup surface is a dialog, not the workspace: the application menu
+    // (Application / Edit / Design / …) describes a surface it replaces, and a
+    // menu button in a 720px dialog title is a mis-click waiting to happen. The
+    // titlebar marker itself stays, so the surface can clear the native caption
+    // buttons drawn over it.
+    const menu = isToolchainSetupUrl(window.location.href) ? { update: (): void => {}, dispose: (): void => {} } : installWindowsMenu()
     const probe = document.createElement('span')
     probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;background-color:var(--dsw-specific-sidebar-fill);color:var(--dsw-alias-label-primary)'
     document.body.append(probe)

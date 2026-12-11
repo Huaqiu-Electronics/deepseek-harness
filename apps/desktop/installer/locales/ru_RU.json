@@ -12,7 +12,6 @@
     "INSTALLER_BROWSE": "Обзор",
     "INSTALLER_LAUNCH": "Запустить сейчас",
     "INSTALLER_HARDWARE_TITLE": "Аппаратная среда",
-    "INSTALLER_HARDWARE_LEAD": "Выберите приложения, которые будут установлены вместе с Huaqiu DSH. Уже установленные компоненты будут использованы повторно; позже это можно изменить в настройках.",
     "INSTALLER_HARDWARE_KICAD": "KiCad — установить приложение для проектирования печатных плат",
     "INSTALLER_HARDWARE_SOLIDCRAFT": "SolidCraft — установить приложение для 3D-конструирования",
     "INSTALLER_HARDWARE_WILL_LAUNCH": "Huaqiu DSH откроется на странице настройки аппаратной среды, чтобы завершить установку выбранных компонентов.",

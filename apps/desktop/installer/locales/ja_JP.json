@@ -12,7 +12,6 @@
     "INSTALLER_BROWSE": "参照",
     "INSTALLER_LAUNCH": "今すぐ起動",
     "INSTALLER_HARDWARE_TITLE": "ハードウェア環境",
-    "INSTALLER_HARDWARE_LEAD": "Huaqiu DSH と一緒にインストールするアプリを選択してください。既にインストールされているものは再利用され、後から「設定」で変更できます。",
     "INSTALLER_HARDWARE_KICAD": "KiCad — PCB 設計アプリをインストール",
     "INSTALLER_HARDWARE_SOLIDCRAFT": "SolidCraft — 3D 機械設計アプリをインストール",
     "INSTALLER_HARDWARE_WILL_LAUNCH": "Huaqiu DSH は「ハードウェア環境」設定画面で起動し、選択したコンポーネントのインストールを続けます。",

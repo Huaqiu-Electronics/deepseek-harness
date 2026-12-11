@@ -16,6 +16,22 @@ import { promisify } from 'node:util'
 
 const run = promisify(execFile)
 
+/**
+ * Read one variable from a copied environment.
+ *
+ * Windows treats environment names as case-insensitive, but `process.env` loses
+ * that behaviour as soon as it is copied into a plain object — which is what the
+ * packaging sequence does, and Node reports the names upper-cased. A direct
+ * `environment['ProgramFiles(x86)']` therefore misses on a host whose block stores
+ * `PROGRAMFILES(X86)`, and the run would report Visual Studio as unlocatable.
+ */
+function environmentValue(environment: NodeJS.ProcessEnv, name: string): string | undefined {
+  const direct = environment[name]
+  if (direct !== undefined) return direct
+  const key = Object.keys(environment).find(candidate => candidate.toLowerCase() === name.toLowerCase())
+  return key === undefined ? undefined : environment[key]
+}
+
 /** One tool the packaging run requires, and what went wrong with it. */
 export interface DesktopToolchainProbeFailure {
   readonly tool: string
@@ -45,7 +61,7 @@ async function probeTar(): Promise<string | undefined> {
 
 async function probeWindowsInstallerToolchain(environment: NodeJS.ProcessEnv): Promise<DesktopToolchainProbeFailure[]> {
   const failures: DesktopToolchainProbeFailure[] = []
-  const programFiles = environment['ProgramFiles(x86)']
+  const programFiles = environmentValue(environment, 'ProgramFiles(x86)')
   const vswhere = programFiles === undefined
     ? undefined
     : join(programFiles, 'Microsoft Visual Studio/Installer/vswhere.exe')
