@@ -48,7 +48,7 @@ interface RecordedApplication {
   getPath(name: string): string
   requestSingleInstanceLock(): boolean
   quit(): void
-  on(event: 'second-instance', listener: () => void): void
+  on(event: 'second-instance', listener: (_event: unknown, argv: readonly string[]) => void): void
 }
 
 /** An Electron `app` stand-in that records the order of every identity-relevant call. */

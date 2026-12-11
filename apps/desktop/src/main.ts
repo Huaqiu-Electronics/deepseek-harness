@@ -918,7 +918,11 @@ async function main(): Promise<void> {
     // Two of this application's own documents may talk to the Host: the workspace
     // and the dedicated setup window. Both are `dsh-app://app/` pages in this
     // process, and both are useless without the Host's session cookie.
-    const owned = details.webContentsId === mainWindow?.webContents.id || ownsToolchainSetup(details.webContentsId)
+    // `webContentsId` is absent for requests Electron cannot attribute to a
+    // frame; such a request belongs to no document of ours.
+    const senderId = details.webContentsId
+    const owned = senderId !== undefined
+      && (senderId === mainWindow?.webContents.id || ownsToolchainSetup(senderId))
     if (hostUrl === undefined || hostCookie === undefined || !owned) {
       callback({})
       return
