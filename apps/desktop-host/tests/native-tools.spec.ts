@@ -21,7 +21,7 @@ afterEach(() => {
 })
 
 /** A `resources` directory with one staged platform tree. */
-function fixture(manifest: unknown, files: readonly string[] = ['Xiaoqiu.exe', 'gltfpack.exe']): string {
+function fixture(manifest: unknown, files: readonly string[] = ['Xiaoqiu.exe', '7za.exe', 'gltfpack.exe']): string {
   const resourcesPath = mkdtempSync(join(tmpdir(), 'desktop-native-tools-'))
   roots.push(resourcesPath)
   const directory = nativeToolsDirectory(resourcesPath, 'win32', 'x64')
@@ -37,6 +37,7 @@ const full = {
   architecture: 'x64',
   tools: {
     xiaoqiu: { available: true, executable: 'Xiaoqiu.exe', version: '0.7.29' },
+    '7za': { available: true, executable: '7za.exe', version: '26.06' },
     gltfpack: { available: true, executable: 'gltfpack.exe', version: '1.3' },
   },
 }
@@ -54,6 +55,14 @@ describe('native tool registry', () => {
       architecture: 'x64',
     })
     expect((await registry.resolve('gltfpack'))?.version).toBe('1.3')
+  })
+
+  it('resolves the packaged archive extractor the installer prefers', async () => {
+    const resourcesPath = fixture(full)
+    const registry = createNativeToolRegistry({ resourcesPath, platform: 'win32', architecture: 'x64' })
+    const descriptor = await registry.resolve('7za')
+    expect(descriptor?.executablePath).toBe(join(nativeToolsDirectory(resourcesPath, 'win32', 'x64'), '7za.exe'))
+    expect(descriptor?.version).toBe('26.06')
   })
 
   it('reports a tool the package does not carry as unavailable', async () => {

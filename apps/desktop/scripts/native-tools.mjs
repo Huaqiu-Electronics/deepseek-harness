@@ -13,12 +13,14 @@
  *   module never compiles it; it runs the package's existing `build.mjs`, so the
  *   assembly version keeps following the package version and there is one
  *   compiler invocation, not two.
- * - **gltfpack** is an upstream release archive. It is optional, pinned by URL
- *   and SHA-256, and cached outside the repository because a 1.4 MB download per
- *   build is pure waste. An archive is only ever used after its digest matches;
- *   anything else is either reacquired (a corrupt cache entry) or refused (a
- *   mismatched download), and refusing leaves the tool out of the package instead
- *   of failing the release, because the PCB preview pipeline works without it.
+ * - **gltfpack** and **7za** are upstream release archives. They are pinned by URL
+ *   and SHA-256 and cached outside the repository because a download per build is
+ *   pure waste. An archive is only ever used after its digest matches; anything
+ *   else is either reacquired (a corrupt cache entry) or refused (a mismatched
+ *   download). gltfpack is optional — the PCB preview works without it — while
+ *   7za is required: it is the installer's primary archive extractor, and a build
+ *   that silently shipped without it would make every toolchain install fall back
+ *   to the slower built-in reader.
  *
  * @module desktop/native-tools
  */
@@ -43,6 +45,25 @@ export const GLTFPACK_ARCHIVE = 'gltfpack-windows.zip'
 export const GLTFPACK_URL = `https://github.com/zeux/meshoptimizer/releases/download/v${GLTFPACK_VERSION}/${GLTFPACK_ARCHIVE}`
 /** SHA-256 of {@link GLTFPACK_URL}; an archive that does not match is never used. */
 export const GLTFPACK_SHA256 = 'f6e9c09d66af23da3da71b86f0652d2413e81c734e0aecd1cd3d0e6e6e8645c0'
+
+/** Upstream 7-Zip release whose "extra" archive ships the console extractor. */
+export const SEVENZIP_VERSION = '26.06'
+/** Archive the pinned release publishes for its extra binaries. */
+export const SEVENZIP_ARCHIVE = '7z2606-extra.7z'
+/**
+ * Pinned download; no other version or mirror is substituted.
+ *
+ * The "extra" archive is the only 7-Zip release asset that carries `7za.exe`
+ * without an installer wrapper: the standalone console build of the extractor,
+ * which needs no DLL beside it.
+ */
+export const SEVENZIP_URL = `https://github.com/ip7z/7zip/releases/download/${SEVENZIP_VERSION}/${SEVENZIP_ARCHIVE}`
+/** SHA-256 of {@link SEVENZIP_URL}; an archive that does not match is never used. */
+export const SEVENZIP_SHA256 = '396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffede1061dd971f5e104'
+/** Path of the console extractor inside the 7-Zip archive. */
+export const SEVENZIP_ENTRY = 'x64/7za.exe'
+/** Name the executable is staged under. */
+export const SEVENZIP_EXECUTABLE = '7za.exe'
 /** Manifest file name inside the packaged directory. */
 export const NATIVE_TOOLS_MANIFEST = 'manifest.json'
 
@@ -98,6 +119,16 @@ export function gltfpackArchivePath(cacheRoot) {
 }
 
 /**
+ * Cached archive path for the pinned 7-Zip release.
+ * @param cacheRoot - {@link nativeToolsCacheRoot} result.
+ * @returns `<cache>/native-tools/7za/v26.06/win32-x64/7z2606-extra.7z`.
+ */
+export function sevenZipArchivePath(cacheRoot) {
+  return join(cacheRoot, 'native-tools', '7za', `v${SEVENZIP_VERSION}`,
+    `${NATIVE_TOOLS_PLATFORM}-${NATIVE_TOOLS_ARCHITECTURE}`, SEVENZIP_ARCHIVE)
+}
+
+/**
  * SHA-256 of a file, lowercase hex.
  * @param path - File to digest.
  * @returns the digest.
@@ -108,6 +139,8 @@ export function fileDigest(path) {
 
 /** The pinned upstream release: one URL, one digest, no substitute. */
 export const GLTFPACK_PIN = Object.freeze({ url: GLTFPACK_URL, sha256: GLTFPACK_SHA256 })
+/** The pinned 7-Zip release: one URL, one digest, no substitute. */
+export const SEVENZIP_PIN = Object.freeze({ url: SEVENZIP_URL, sha256: SEVENZIP_SHA256 })
 
 /**
  * Whether a file is the archive one pin describes.
@@ -202,7 +235,7 @@ function runBuild(directory) {
 }
 
 /**
- * Place the pinned archive in the cache, downloading it only when needed.
+ * Place a pinned archive in the cache, downloading it only when needed.
  *
  * Order matters: a valid cache entry is reused without touching the network, a
  * cache entry that fails its digest is deleted and reacquired (a truncated
@@ -210,18 +243,18 @@ function runBuild(directory) {
  * verified *before* it is visible under the cache name, so a concurrent build
  * never sees bytes that were not checked.
  * @param options - Cache inputs.
- * @param options.cacheRoot - {@link nativeToolsCacheRoot} result.
+ * @param options.path - Cache entry to produce.
+ * @param options.label - Tool name for messages.
  * @param options.download - Fetch-and-write implementation.
  * @param options.warn - Warning sink for an unavailable optional tool.
- * @param options.pin - URL and digest to acquire; packaging always passes {@link GLTFPACK_PIN},
- *   tests pass a stand-in so a cache hit can be produced from local bytes.
+ * @param options.pin - URL and digest to acquire.
  * @returns the verified archive path, or `undefined` when it could not be acquired.
  */
-export async function ensureGltfpackArchive({ cacheRoot, download = downloadArchive, warn, pin = GLTFPACK_PIN }) {
-  const target = gltfpackArchivePath(cacheRoot)
+export async function ensurePinnedArchive({ path, label, download = downloadArchive, warn, pin }) {
+  const target = path
   if (isPinnedArchive(target, pin.sha256)) return target
   if (existsSync(target)) {
-    warn(`native tools: cached gltfpack archive failed SHA-256 verification, reacquiring ${target}`)
+    warn(`native tools: cached ${label} archive failed SHA-256 verification, reacquiring ${target}`)
     rmSync(target, { force: true })
   }
   mkdirSync(join(target, '..'), { recursive: true })
@@ -230,7 +263,7 @@ export async function ensureGltfpackArchive({ cacheRoot, download = downloadArch
     await download(pin.url, temporary)
     const digest = fileDigest(temporary)
     if (digest !== pin.sha256) {
-      throw new Error(`downloaded gltfpack archive has SHA-256 ${digest}, expected the pinned ${pin.sha256}`)
+      throw new Error(`downloaded ${label} archive has SHA-256 ${digest}, expected the pinned ${pin.sha256}`)
     }
     // Rename last: a concurrent build either sees the old state or the verified archive,
     // never a name that points at bytes nothing has checked.
@@ -238,10 +271,38 @@ export async function ensureGltfpackArchive({ cacheRoot, download = downloadArch
     return target
   } catch (error) {
     rmSync(temporary, { force: true })
-    warn(`native tools: gltfpack is unavailable (${error instanceof Error ? error.message : String(error)}); `
+    warn(`native tools: ${label} is unavailable (${error instanceof Error ? error.message : String(error)}); `
       + 'packaging continues without it')
     return undefined
   }
+}
+
+/**
+ * Acquire the pinned gltfpack archive.
+ * @param options - Cache inputs, as {@link ensurePinnedArchive}.
+ * @returns the verified archive path, or `undefined` when unavailable.
+ */
+export async function ensureGltfpackArchive(options) {
+  return ensurePinnedArchive({
+    ...options,
+    path: gltfpackArchivePath(options.cacheRoot),
+    label: 'gltfpack',
+    pin: options.pin ?? GLTFPACK_PIN,
+  })
+}
+
+/**
+ * Acquire the pinned 7-Zip archive.
+ * @param options - Cache inputs, as {@link ensurePinnedArchive}.
+ * @returns the verified archive path, or `undefined` when unavailable.
+ */
+export async function ensureSevenZipArchive(options) {
+  return ensurePinnedArchive({
+    ...options,
+    path: sevenZipArchivePath(options.cacheRoot),
+    label: '7za',
+    pin: options.pin ?? SEVENZIP_PIN,
+  })
 }
 
 /**
@@ -289,6 +350,59 @@ async function extractArchive(archive, directory) {
 }
 
 /**
+ * Extract `7za.exe` out of the pinned 7-Zip "extra" archive.
+ *
+ * The archive is a `.7z`, so the ZIP reader gltfpack uses cannot open it, and the
+ * executable it contains is the very extractor that would otherwise unpack it —
+ * a chicken-and-egg the build cannot resolve by asking the machine. A WebAssembly
+ * build of 7-Zip (`7z-wasm`, a dev dependency) is the extractor instead: no
+ * system 7-Zip installation, no subprocess, and the same pinned bytes as any
+ * other build step.
+ * @param options - Extraction inputs.
+ * @param options.archive - Verified archive.
+ * @param options.destination - Staged native-tools directory.
+ * @param options.extract - Archive extractor; injected by tests.
+ * @returns `true` when a usable executable was staged, `false` when the archive had none.
+ */
+export async function stageSevenZip({ archive, destination, extract = extractSevenZipArchive }) {
+  const staging = join(destination, `.unpack-7za-${String(process.pid)}-${String(Date.now())}`)
+  mkdirSync(staging, { recursive: true })
+  try {
+    await extract(archive, staging)
+    const found = join(staging, ...SEVENZIP_ENTRY.split('/'))
+    if (!isStagedExecutable(found)) return false
+    copyFileSync(found, join(destination, SEVENZIP_EXECUTABLE))
+    return isStagedExecutable(join(destination, SEVENZIP_EXECUTABLE))
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Read one entry out of a `.7z` archive through the WebAssembly 7-Zip build.
+ *
+ * `callMain` extracts into the module's in-memory filesystem; the entry is then
+ * written to the destination. The whole archive is 1.7 MB, so reading it into
+ * memory is cheaper than streaming it out of the virtual filesystem.
+ * @param archive - Verified `.7z` archive.
+ * @param directory - Destination directory the entry is written into.
+ */
+async function extractSevenZipArchive(archive, directory) {
+  const { default: SevenZip } = await import('7z-wasm')
+  const module = await SevenZip({ print: () => {} })
+  module.FS.writeFile('/archive.7z', readFileSync(archive))
+  mkdirSync('/out', { recursive: true })
+  // Extracting everything and picking the entry afterwards avoids 7-Zip's
+  // backslash-separated wildcard matching, which does not accept the `/` form.
+  const exit = module.callMain(['x', '/archive.7z', '-o/out', '-y', '-bso0', '-bsp0'])
+  if (exit !== 0) throw new Error(`7z-wasm exited ${String(exit)} while unpacking ${archive}`)
+  const bytes = module.FS.readFile(`/out/${SEVENZIP_ENTRY}`)
+  const target = join(directory, ...SEVENZIP_ENTRY.split('/'))
+  mkdirSync(join(target, '..'), { recursive: true })
+  writeFileSync(target, bytes)
+}
+
+/**
  * Write the manifest that tells the runtime what was staged.
  * @param directory - Staged native-tools directory.
  * @param manifest - Manifest to write.
@@ -303,18 +417,21 @@ export function writeManifest(directory, manifest) {
 /**
  * Stage every native tool for the Windows distribution.
  *
- * Failure policy follows ownership: Xiaoqiu is required, so a failed build throws
- * and blocks packaging; gltfpack is optional, so a failed acquisition only warns
- * and is omitted from both the directory and the manifest. A stale `gltfpack.exe`
- * can never survive, because the staging directory is recreated from nothing.
+ * Failure policy follows ownership: Xiaoqiu and 7za are required, so a failed
+ * build or acquisition throws and blocks packaging; gltfpack is optional, so a
+ * failed acquisition only warns and is omitted from both the directory and the
+ * manifest. A stale executable can never survive, because the staging directory
+ * is recreated from nothing.
  * @param options - Staging inputs.
  * @param options.buildRoot - Target build directory.
  * @param options.xiaoqiuSource - `packages/dsh-xiaoqiu` checkout.
  * @param options.cacheRoot - Native-tool cache root.
  * @param options.warn - Warning sink.
  * @param options.stageXiaoqiu - Xiaoqiu stager; injected by tests.
- * @param options.ensureArchive - Archive acquirer; injected by tests.
+ * @param options.ensureArchive - gltfpack archive acquirer; injected by tests.
  * @param options.stageGltfpack - gltfpack stager; injected by tests.
+ * @param options.ensureSevenZip - 7za archive acquirer; injected by tests.
+ * @param options.stageSevenZip - 7za stager; injected by tests.
  * @returns the staged directory and manifest.
  */
 export async function stageNativeTools({
@@ -322,11 +439,28 @@ export async function stageNativeTools({
   stageXiaoqiu: stageXiaoqiuImpl = stageXiaoqiu,
   ensureArchive = ensureGltfpackArchive,
   stageGltfpack: stageGltfpackImpl = stageGltfpack,
+  ensureSevenZip = ensureSevenZipArchive,
+  stageSevenZip: stageSevenZipImpl = stageSevenZip,
 }) {
   const directory = resetDirectory(nativeToolsTargetDirectory(buildRoot))
   const xiaoqiu = stageXiaoqiuImpl({ sourceDirectory: xiaoqiuSource, destination: directory })
   const tools = {
     xiaoqiu: { available: true, executable: xiaoqiu.executable, version: xiaoqiu.version },
+  }
+  const sevenZipArchive = await ensureSevenZip({ cacheRoot, warn })
+  if (sevenZipArchive === undefined) {
+    throw new Error('native tools: the pinned 7-Zip archive could not be acquired, so 7za.exe cannot be staged. '
+      + 'Seed the cache with a copy of 7z2606-extra.7z, or point DSH_DESKTOP_NATIVE_TOOLS_CACHE_DIR at one that has it.')
+  }
+  if (!await stageSevenZipImpl({ archive: sevenZipArchive, destination: directory })) {
+    throw new Error('native tools: the 7-Zip archive contained no usable x64/7za.exe')
+  }
+  tools['7za'] = {
+    available: true,
+    executable: SEVENZIP_EXECUTABLE,
+    version: SEVENZIP_VERSION,
+    source: SEVENZIP_URL,
+    sha256: SEVENZIP_SHA256,
   }
   const archive = await ensureArchive({ cacheRoot, warn })
   if (archive !== undefined) {
@@ -364,6 +498,16 @@ export function validateStagedNativeTools(directory, manifest) {
   const xiaoqiu = manifest.tools.xiaoqiu
   if (xiaoqiu === undefined || !isStagedExecutable(join(directory, xiaoqiu.executable))) {
     throw new Error(`native tools: staged ${String(xiaoqiu?.executable ?? 'Xiaoqiu.exe')} is missing or unusable in ${directory}`)
+  }
+  const sevenZip = manifest.tools['7za']
+  const stagedSevenZip = join(directory, SEVENZIP_EXECUTABLE)
+  if (sevenZip === undefined) {
+    if (existsSync(stagedSevenZip)) {
+      throw new Error(`native tools: ${SEVENZIP_EXECUTABLE} is staged but not in the manifest`)
+    }
+    throw new Error(`native tools: staged ${SEVENZIP_EXECUTABLE} is missing from ${directory}`)
+  } else if (!isStagedExecutable(stagedSevenZip)) {
+    throw new Error(`native tools: the manifest advertises 7za but ${SEVENZIP_EXECUTABLE} is unusable`)
   }
   const gltfpack = manifest.tools.gltfpack
   const stagedGltfpack = join(directory, 'gltfpack.exe')

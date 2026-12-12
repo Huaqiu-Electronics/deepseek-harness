@@ -11,9 +11,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  GLTFPACK_SHA256, GLTFPACK_URL, ensureGltfpackArchive, fileDigest, gltfpackArchivePath, isPinnedArchive,
-  isStagedExecutable, nativeToolsCacheRoot, nativeToolsTargetDirectory, resetDirectory, stageGltfpack,
-  stageNativeTools, stageXiaoqiu, validateStagedNativeTools,
+  GLTFPACK_SHA256, GLTFPACK_URL, SEVENZIP_SHA256, SEVENZIP_URL, ensureGltfpackArchive, ensureSevenZipArchive,
+  fileDigest, gltfpackArchivePath, isPinnedArchive, isStagedExecutable, nativeToolsCacheRoot,
+  nativeToolsTargetDirectory, resetDirectory, sevenZipArchivePath, stageGltfpack, stageNativeTools,
+  stageSevenZip, stageXiaoqiu, validateStagedNativeTools,
 } from '../scripts/native-tools.mjs'
 
 const roots: string[] = []
@@ -209,6 +210,58 @@ describe('gltfpack cache', () => {
   })
 })
 
+describe('7-Zip cache and staging', () => {
+  it('names the cache entry after tool, version, platform and architecture', () => {
+    expect(sevenZipArchivePath(join('C:', 'cache')))
+      .toBe(join('C:', 'cache', 'native-tools', '7za', 'v26.06', 'win32-x64', '7z2606-extra.7z'))
+  })
+
+  it('acquires the pinned archive and refuses a download that does not match it', async () => {
+    const cacheRoot = workspace('7z-cache-')
+    const bytes = Buffer.from('7z2606-extra.7z stand-in')
+    const pin = { url: SEVENZIP_URL, sha256: createHash('sha256').update(bytes).digest('hex') }
+    const download = vi.fn(async (_url: string, destination: string) => { writeFileSync(destination, bytes) })
+    const warn = vi.fn()
+    expect(await ensureSevenZipArchive({ cacheRoot, download, warn, pin })).toBe(sevenZipArchivePath(cacheRoot))
+    expect(warn).not.toHaveBeenCalled()
+
+    const mismatched = workspace('7z-cache-bad-')
+    const wrong = vi.fn(async (_url: string, destination: string) => { writeFileSync(destination, 'not the pinned archive') })
+    expect(await ensureSevenZipArchive({ cacheRoot: mismatched, download: wrong, warn, pin })).toBeUndefined()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('7za is unavailable'))
+    expect(() => statSync(sevenZipArchivePath(mismatched))).toThrow()
+  })
+
+  it('stages the console extractor out of the archive and cleans its scratch directory', async () => {
+    const directory = resetDirectory(workspace('7z-extract-'))
+    const archive = join(workspace('7z-archive-'), '7z2606-extra.7z')
+    writeFileSync(archive, '7z')
+
+    expect(await stageSevenZip({
+      archive,
+      destination: directory,
+      extract: async (_archive, target) => {
+        mkdirSync(join(target, 'x64'), { recursive: true })
+        writeFileSync(join(target, 'x64', '7za.exe'), fakeExecutable('7za'))
+        // The archive also carries a 32-bit build and DLLs; none of them ship.
+        writeFileSync(join(target, '7za.exe'), fakeExecutable('x86'))
+      },
+    })).toBe(true)
+    expect(isStagedExecutable(join(directory, '7za.exe'))).toBe(true)
+    expect(readFileSync(join(directory, '7za.exe')).equals(fakeExecutable('7za'))).toBe(true)
+    // Only the executable is staged, and no scratch directory survives.
+    expect(readdirSync(directory)).toEqual(['7za.exe'])
+
+    const empty = resetDirectory(workspace('7z-extract-empty-'))
+    expect(await stageSevenZip({
+      archive,
+      destination: empty,
+      extract: async (_archive, target) => { writeFileSync(join(target, 'readme.txt'), 'no binary here') },
+    })).toBe(false)
+    expect(readdirSync(empty)).toEqual([])
+  })
+})
+
 describe('staging the whole payload', () => {
   it('stages Xiaoqiu and gltfpack with a manifest that describes both', async () => {
     const buildRoot = workspace('payload-')
@@ -221,9 +274,21 @@ describe('staging the whole payload', () => {
         writeFileSync(join(destination, 'gltfpack.exe'), fakeExecutable('gltfpack'))
         return true
       },
+      ensureSevenZip: async () => join(workspace('payload-7z-'), '7z2606-extra.7z'),
+      stageSevenZip: async ({ destination }) => {
+        writeFileSync(join(destination, '7za.exe'), fakeExecutable('7za'))
+        return true
+      },
     })
     expect(directory).toBe(nativeToolsTargetDirectory(buildRoot))
     expect(manifest.tools.xiaoqiu).toEqual({ available: true, executable: 'Xiaoqiu.exe', version: '0.7.29' })
+    expect(manifest.tools['7za']).toEqual({
+      available: true,
+      executable: '7za.exe',
+      version: '26.06',
+      source: SEVENZIP_URL,
+      sha256: SEVENZIP_SHA256,
+    })
     expect(manifest.tools.gltfpack).toEqual({
       available: true,
       executable: 'gltfpack.exe',
@@ -234,6 +299,7 @@ describe('staging the whole payload', () => {
     const written = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8')) as typeof manifest
     expect(written).toEqual(manifest)
     expect(isStagedExecutable(join(directory, 'Xiaoqiu.exe'))).toBe(true)
+    expect(isStagedExecutable(join(directory, '7za.exe'))).toBe(true)
     expect(isStagedExecutable(join(directory, 'gltfpack.exe'))).toBe(true)
   })
 
@@ -249,6 +315,11 @@ describe('staging the whole payload', () => {
       cacheRoot: workspace('payload-cache2-'),
       warn,
       ensureArchive: async ({ warn: report }) => { report('native tools: gltfpack is unavailable (offline)'); return undefined },
+      ensureSevenZip: async () => join(workspace('payload-7z2-'), '7z2606-extra.7z'),
+      stageSevenZip: async ({ destination }) => {
+        writeFileSync(join(destination, '7za.exe'), fakeExecutable('7za'))
+        return true
+      },
     })
     expect(manifest.tools.gltfpack).toBeUndefined()
     expect(() => statSync(join(directory, 'gltfpack.exe'))).toThrow()
@@ -266,10 +337,25 @@ describe('staging the whole payload', () => {
       warn,
       ensureArchive: async () => join(workspace('payload-archive2-'), 'gltfpack-windows.zip'),
       stageGltfpack: async () => false,
+      ensureSevenZip: async () => join(workspace('payload-7z3-'), '7z2606-extra.7z'),
+      stageSevenZip: async ({ destination }) => {
+        writeFileSync(join(destination, '7za.exe'), fakeExecutable('7za'))
+        return true
+      },
     })
     expect(manifest.tools.gltfpack).toBeUndefined()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('contained no usable executable'))
     expect(() => statSync(join(directory, 'gltfpack.exe'))).toThrow()
+  })
+
+  it('fails the payload when the 7-Zip archive cannot be acquired', async () => {
+    const buildRoot = workspace('payload-7z-missing-')
+    await expect(stageNativeTools({
+      buildRoot,
+      xiaoqiuSource: xiaoqiuSource(),
+      cacheRoot: workspace('payload-cache5-'),
+      ensureSevenZip: async () => undefined,
+    })).rejects.toThrow(/7za\.exe cannot be staged/u)
   })
 
   it('fails the payload when the required tool cannot be staged', async () => {
@@ -289,12 +375,16 @@ describe('payload validation', () => {
   const manifest = {
     platform: 'win32',
     architecture: 'x64',
-    tools: { xiaoqiu: { available: true as const, executable: 'Xiaoqiu.exe', version: '0.7.29' } },
+    tools: {
+      xiaoqiu: { available: true as const, executable: 'Xiaoqiu.exe', version: '0.7.29' },
+      '7za': { available: true as const, executable: '7za.exe', version: '26.06' },
+    },
   }
 
   it('accepts a directory that matches its manifest', () => {
     const directory = resetDirectory(workspace('validate-'))
     writeFileSync(join(directory, 'Xiaoqiu.exe'), fakeExecutable())
+    writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
     writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest))
     expect(() => { validateStagedNativeTools(directory, manifest) }).not.toThrow()
   })
@@ -308,6 +398,7 @@ describe('payload validation', () => {
   it('rejects a manifest that advertises an unusable gltfpack', () => {
     const directory = resetDirectory(workspace('validate-advertised-'))
     writeFileSync(join(directory, 'Xiaoqiu.exe'), fakeExecutable())
+    writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
     writeFileSync(join(directory, 'manifest.json'), '{}')
     const withGltfpack = { ...manifest, tools: { ...manifest.tools, gltfpack: { available: true as const, executable: 'gltfpack.exe', version: '1.3' } } }
     expect(() => { validateStagedNativeTools(directory, withGltfpack) }).toThrow(/advertises gltfpack/u)
@@ -316,6 +407,7 @@ describe('payload validation', () => {
   it('rejects an executable the manifest does not mention', () => {
     const directory = resetDirectory(workspace('validate-unlisted-'))
     writeFileSync(join(directory, 'Xiaoqiu.exe'), fakeExecutable())
+    writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
     writeFileSync(join(directory, 'gltfpack.exe'), fakeExecutable('gltfpack'))
     writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest))
     expect(() => { validateStagedNativeTools(directory, manifest) }).toThrow(/not in the manifest/u)

@@ -28,14 +28,23 @@ export declare const GLTFPACK_VERSION: string
 export declare const GLTFPACK_ARCHIVE: string
 export declare const GLTFPACK_URL: string
 export declare const GLTFPACK_SHA256: string
+export declare const SEVENZIP_VERSION: string
+export declare const SEVENZIP_ARCHIVE: string
+export declare const SEVENZIP_URL: string
+export declare const SEVENZIP_SHA256: string
+export declare const SEVENZIP_ENTRY: string
+export declare const SEVENZIP_EXECUTABLE: string
 export declare const NATIVE_TOOLS_MANIFEST: string
 /** Pinned upstream release: URL and digest with no substitute. */
 export declare const GLTFPACK_PIN: { readonly url: string, readonly sha256: string }
+/** Pinned 7-Zip release: URL and digest with no substitute. */
+export declare const SEVENZIP_PIN: { readonly url: string, readonly sha256: string }
 
 export declare function nativeToolsDirectory(buildRoot: string): string
 export declare function nativeToolsTargetDirectory(buildRoot: string): string
 export declare function nativeToolsCacheRoot(environment?: NodeJS.ProcessEnv, home?: string): string
 export declare function gltfpackArchivePath(cacheRoot: string): string
+export declare function sevenZipArchivePath(cacheRoot: string): string
 export declare function fileDigest(path: string): string
 export declare function isPinnedArchive(path: string, sha256?: string): boolean
 export declare function resetDirectory(directory: string): string
@@ -48,6 +57,14 @@ export declare function stageXiaoqiu(options: {
   readonly run?: (directory: string) => void
 }): StagedTool
 
+export declare function ensurePinnedArchive(options: {
+  readonly path: string
+  readonly label: string
+  readonly download?: (url: string, destination: string) => Promise<void>
+  readonly warn: (message: string) => void
+  readonly pin: { readonly url: string, readonly sha256: string }
+}): Promise<string | undefined>
+
 export declare function ensureGltfpackArchive(options: {
   readonly cacheRoot: string
   readonly download?: (url: string, destination: string) => Promise<void>
@@ -55,7 +72,20 @@ export declare function ensureGltfpackArchive(options: {
   readonly pin?: { readonly url: string, readonly sha256: string }
 }): Promise<string | undefined>
 
+export declare function ensureSevenZipArchive(options: {
+  readonly cacheRoot: string
+  readonly download?: (url: string, destination: string) => Promise<void>
+  readonly warn: (message: string) => void
+  readonly pin?: { readonly url: string, readonly sha256: string }
+}): Promise<string | undefined>
+
 export declare function stageGltfpack(options: {
+  readonly archive: string
+  readonly destination: string
+  readonly extract?: (archive: string, directory: string) => Promise<void>
+}): Promise<boolean>
+
+export declare function stageSevenZip(options: {
   readonly archive: string
   readonly destination: string
   readonly extract?: (archive: string, directory: string) => Promise<void>
@@ -75,4 +105,9 @@ export declare function stageNativeTools(options: {
     readonly warn: (message: string) => void
   }) => Promise<string | undefined>
   readonly stageGltfpack?: (options: { readonly archive: string, readonly destination: string }) => Promise<boolean>
+  readonly ensureSevenZip?: (options: {
+    readonly cacheRoot: string
+    readonly warn: (message: string) => void
+  }) => Promise<string | undefined>
+  readonly stageSevenZip?: (options: { readonly archive: string, readonly destination: string }) => Promise<boolean>
 }): Promise<{ readonly directory: string, readonly manifest: NativeToolsManifest }>
