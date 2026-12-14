@@ -22,7 +22,7 @@ import type { Context } from '@deepseek-ai/cordis'
 export const NATIVE_TOOLS_SERVICE = 'desktopNativeTools'
 
 /** Programs the desktop package may provide. */
-export type NativeToolName = 'xiaoqiu' | 'gltfpack' | '7za'
+export type NativeToolName = 'xiaoqiu' | 'gltfpack' | '7za' | 'aria2'
 
 /** One available program. */
 export interface NativeToolDescriptor {

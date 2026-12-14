@@ -11,10 +11,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  GLTFPACK_SHA256, GLTFPACK_URL, SEVENZIP_SHA256, SEVENZIP_URL, ensureGltfpackArchive, ensureSevenZipArchive,
+  ARIA2_SHA256, ARIA2_URL, GLTFPACK_SHA256, GLTFPACK_URL, SEVENZIP_SHA256, SEVENZIP_URL,
+  aria2ArchivePath, ensureAria2Archive, ensureGltfpackArchive, ensureSevenZipArchive,
   fileDigest, gltfpackArchivePath, isPinnedArchive, isStagedExecutable, nativeToolsCacheRoot,
-  nativeToolsTargetDirectory, resetDirectory, sevenZipArchivePath, stageGltfpack, stageNativeTools,
-  stageSevenZip, stageXiaoqiu, validateStagedNativeTools,
+  nativeToolsTargetDirectory, resetDirectory, sevenZipArchivePath, stageAria2, stageGltfpack,
+  stageNativeTools, stageSevenZip, stageXiaoqiu, validateStagedNativeTools,
 } from '../scripts/native-tools.mjs'
 
 const roots: string[] = []
@@ -262,8 +263,60 @@ describe('7-Zip cache and staging', () => {
   })
 })
 
+describe('aria2 cache and staging', () => {
+  it('names the cache entry after tool, version, platform and architecture', () => {
+    expect(aria2ArchivePath(join('C:', 'cache')))
+      .toBe(join('C:', 'cache', 'native-tools', 'aria2', 'v1.37.0', 'win32-x64', 'aria2-1.37.0-win-64bit-build1.zip'))
+  })
+
+  it('acquires the pinned archive and refuses a download that does not match it', async () => {
+    const cacheRoot = workspace('aria2-cache-')
+    const bytes = Buffer.from('aria2-1.37.0-win-64bit-build1.zip stand-in')
+    const pin = { url: ARIA2_URL, sha256: createHash('sha256').update(bytes).digest('hex') }
+    const download = vi.fn(async (_url: string, destination: string) => { writeFileSync(destination, bytes) })
+    const warn = vi.fn()
+    expect(await ensureAria2Archive({ cacheRoot, download, warn, pin })).toBe(aria2ArchivePath(cacheRoot))
+    expect(download.mock.calls[0]![0]).toBe(ARIA2_URL)
+    expect(warn).not.toHaveBeenCalled()
+
+    const mismatched = workspace('aria2-cache-bad-')
+    const wrong = vi.fn(async (_url: string, destination: string) => { writeFileSync(destination, 'not the pinned archive') })
+    expect(await ensureAria2Archive({ cacheRoot: mismatched, download: wrong, warn, pin })).toBeUndefined()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('aria2 is unavailable'))
+    expect(() => statSync(aria2ArchivePath(mismatched))).toThrow()
+  })
+
+  it('stages the console downloader out of the archive and cleans its scratch directory', async () => {
+    const directory = resetDirectory(workspace('aria2-extract-'))
+    const archive = join(workspace('aria2-archive-'), 'aria2-1.37.0-win-64bit-build1.zip')
+    writeFileSync(archive, 'zip')
+
+    expect(await stageAria2({
+      archive,
+      destination: directory,
+      extract: async (_archive, target) => {
+        mkdirSync(join(target, 'aria2-1.37.0-win-64bit-build1'), { recursive: true })
+        writeFileSync(join(target, 'aria2-1.37.0-win-64bit-build1', 'aria2c.exe'), fakeExecutable('aria2'))
+        // The release also ships READMEs, a changelog and licences; none of them ship.
+        writeFileSync(join(target, 'aria2-1.37.0-win-64bit-build1', 'README.mingw'), 'docs')
+      },
+    })).toBe(true)
+    expect(isStagedExecutable(join(directory, 'aria2c.exe'))).toBe(true)
+    expect(readFileSync(join(directory, 'aria2c.exe')).equals(fakeExecutable('aria2'))).toBe(true)
+    expect(readdirSync(directory)).toEqual(['aria2c.exe'])
+
+    const empty = resetDirectory(workspace('aria2-extract-empty-'))
+    expect(await stageAria2({
+      archive,
+      destination: empty,
+      extract: async (_archive, target) => { writeFileSync(join(target, 'readme.txt'), 'no binary here') },
+    })).toBe(false)
+    expect(readdirSync(empty)).toEqual([])
+  })
+})
+
 describe('staging the whole payload', () => {
-  it('stages Xiaoqiu and gltfpack with a manifest that describes both', async () => {
+  it('stages Xiaoqiu, 7za, aria2 and gltfpack with a manifest that describes all four', async () => {
     const buildRoot = workspace('payload-')
     const { directory, manifest } = await stageNativeTools({
       buildRoot,
@@ -279,6 +332,11 @@ describe('staging the whole payload', () => {
         writeFileSync(join(destination, '7za.exe'), fakeExecutable('7za'))
         return true
       },
+      ensureAria2: async () => join(workspace('payload-aria2-'), 'aria2-1.37.0-win-64bit-build1.zip'),
+      stageAria2: async ({ destination }) => {
+        writeFileSync(join(destination, 'aria2c.exe'), fakeExecutable('aria2'))
+        return true
+      },
     })
     expect(directory).toBe(nativeToolsTargetDirectory(buildRoot))
     expect(manifest.tools.xiaoqiu).toEqual({ available: true, executable: 'Xiaoqiu.exe', version: '0.7.29' })
@@ -288,6 +346,13 @@ describe('staging the whole payload', () => {
       version: '26.06',
       source: SEVENZIP_URL,
       sha256: SEVENZIP_SHA256,
+    })
+    expect(manifest.tools.aria2).toEqual({
+      available: true,
+      executable: 'aria2c.exe',
+      version: '1.37.0',
+      source: ARIA2_URL,
+      sha256: ARIA2_SHA256,
     })
     expect(manifest.tools.gltfpack).toEqual({
       available: true,
@@ -300,6 +365,7 @@ describe('staging the whole payload', () => {
     expect(written).toEqual(manifest)
     expect(isStagedExecutable(join(directory, 'Xiaoqiu.exe'))).toBe(true)
     expect(isStagedExecutable(join(directory, '7za.exe'))).toBe(true)
+    expect(isStagedExecutable(join(directory, 'aria2c.exe'))).toBe(true)
     expect(isStagedExecutable(join(directory, 'gltfpack.exe'))).toBe(true)
   })
 
@@ -318,6 +384,11 @@ describe('staging the whole payload', () => {
       ensureSevenZip: async () => join(workspace('payload-7z2-'), '7z2606-extra.7z'),
       stageSevenZip: async ({ destination }) => {
         writeFileSync(join(destination, '7za.exe'), fakeExecutable('7za'))
+        return true
+      },
+      ensureAria2: async () => join(workspace('payload-aria2-2-'), 'aria2-1.37.0-win-64bit-build1.zip'),
+      stageAria2: async ({ destination }) => {
+        writeFileSync(join(destination, 'aria2c.exe'), fakeExecutable('aria2'))
         return true
       },
     })
@@ -342,6 +413,11 @@ describe('staging the whole payload', () => {
         writeFileSync(join(destination, '7za.exe'), fakeExecutable('7za'))
         return true
       },
+      ensureAria2: async () => join(workspace('payload-aria2-3-'), 'aria2-1.37.0-win-64bit-build1.zip'),
+      stageAria2: async ({ destination }) => {
+        writeFileSync(join(destination, 'aria2c.exe'), fakeExecutable('aria2'))
+        return true
+      },
     })
     expect(manifest.tools.gltfpack).toBeUndefined()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('contained no usable executable'))
@@ -356,6 +432,21 @@ describe('staging the whole payload', () => {
       cacheRoot: workspace('payload-cache5-'),
       ensureSevenZip: async () => undefined,
     })).rejects.toThrow(/7za\.exe cannot be staged/u)
+  })
+
+  it('fails the payload when the aria2 archive cannot be acquired', async () => {
+    const buildRoot = workspace('payload-aria2-missing-')
+    await expect(stageNativeTools({
+      buildRoot,
+      xiaoqiuSource: xiaoqiuSource(),
+      cacheRoot: workspace('payload-cache6-'),
+      ensureSevenZip: async () => join(workspace('payload-7z6-'), '7z2606-extra.7z'),
+      stageSevenZip: async ({ destination }) => {
+        writeFileSync(join(destination, '7za.exe'), fakeExecutable('7za'))
+        return true
+      },
+      ensureAria2: async () => undefined,
+    })).rejects.toThrow(/aria2c\.exe cannot be staged/u)
   })
 
   it('fails the payload when the required tool cannot be staged', async () => {
@@ -378,6 +469,7 @@ describe('payload validation', () => {
     tools: {
       xiaoqiu: { available: true as const, executable: 'Xiaoqiu.exe', version: '0.7.29' },
       '7za': { available: true as const, executable: '7za.exe', version: '26.06' },
+      aria2: { available: true as const, executable: 'aria2c.exe', version: '1.37.0' },
     },
   }
 
@@ -385,6 +477,7 @@ describe('payload validation', () => {
     const directory = resetDirectory(workspace('validate-'))
     writeFileSync(join(directory, 'Xiaoqiu.exe'), fakeExecutable())
     writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
+    writeFileSync(join(directory, 'aria2c.exe'), fakeExecutable('aria2'))
     writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest))
     expect(() => { validateStagedNativeTools(directory, manifest) }).not.toThrow()
   })
@@ -395,10 +488,23 @@ describe('payload validation', () => {
     expect(() => { validateStagedNativeTools(directory, manifest) }).toThrow(/missing or unusable/u)
   })
 
+  it('rejects a downloader the manifest promises but the directory lacks', () => {
+    const directory = resetDirectory(workspace('validate-no-aria2-'))
+    writeFileSync(join(directory, 'Xiaoqiu.exe'), fakeExecutable())
+    writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
+    writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest))
+    expect(() => { validateStagedNativeTools(directory, manifest) }).toThrow(/advertises aria2 but aria2c\.exe is unusable/u)
+    // A staged downloader with no manifest entry is just as wrong, the other way.
+    writeFileSync(join(directory, 'aria2c.exe'), fakeExecutable('aria2'))
+    const withoutAria2 = { ...manifest, tools: { xiaoqiu: manifest.tools.xiaoqiu, '7za': manifest.tools['7za'] } }
+    expect(() => { validateStagedNativeTools(directory, withoutAria2) }).toThrow(/aria2c\.exe is staged but not in the manifest/u)
+  })
+
   it('rejects a manifest that advertises an unusable gltfpack', () => {
     const directory = resetDirectory(workspace('validate-advertised-'))
     writeFileSync(join(directory, 'Xiaoqiu.exe'), fakeExecutable())
     writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
+    writeFileSync(join(directory, 'aria2c.exe'), fakeExecutable('aria2'))
     writeFileSync(join(directory, 'manifest.json'), '{}')
     const withGltfpack = { ...manifest, tools: { ...manifest.tools, gltfpack: { available: true as const, executable: 'gltfpack.exe', version: '1.3' } } }
     expect(() => { validateStagedNativeTools(directory, withGltfpack) }).toThrow(/advertises gltfpack/u)
@@ -408,6 +514,7 @@ describe('payload validation', () => {
     const directory = resetDirectory(workspace('validate-unlisted-'))
     writeFileSync(join(directory, 'Xiaoqiu.exe'), fakeExecutable())
     writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
+    writeFileSync(join(directory, 'aria2c.exe'), fakeExecutable('aria2'))
     writeFileSync(join(directory, 'gltfpack.exe'), fakeExecutable('gltfpack'))
     writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest))
     expect(() => { validateStagedNativeTools(directory, manifest) }).toThrow(/not in the manifest/u)

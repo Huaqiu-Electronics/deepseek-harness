@@ -13,14 +13,14 @@
  *   module never compiles it; it runs the package's existing `build.mjs`, so the
  *   assembly version keeps following the package version and there is one
  *   compiler invocation, not two.
- * - **gltfpack** and **7za** are upstream release archives. They are pinned by URL
- *   and SHA-256 and cached outside the repository because a download per build is
- *   pure waste. An archive is only ever used after its digest matches; anything
- *   else is either reacquired (a corrupt cache entry) or refused (a mismatched
- *   download). gltfpack is optional — the PCB preview works without it — while
- *   7za is required: it is the installer's primary archive extractor, and a build
- *   that silently shipped without it would make every toolchain install fall back
- *   to the slower built-in reader.
+ * - **gltfpack**, **7za** and **aria2c** are upstream release archives. They are
+ *   pinned by URL and SHA-256 and cached outside the repository because a download
+ *   per build is pure waste. An archive is only ever used after its digest
+ *   matches; anything else is either reacquired (a corrupt cache entry) or refused
+ *   (a mismatched download). gltfpack is optional — the PCB preview works without
+ *   it — while 7za and aria2c are required: they are the installer's archive
+ *   extractor and its downloader, and a build that silently shipped without
+ *   either would leave every toolchain install with nothing to run.
  *
  * @module desktop/native-tools
  */
@@ -64,6 +64,22 @@ export const SEVENZIP_SHA256 = '396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffed
 export const SEVENZIP_ENTRY = 'x64/7za.exe'
 /** Name the executable is staged under. */
 export const SEVENZIP_EXECUTABLE = '7za.exe'
+
+/** Upstream aria2 release that ships the 64-bit Windows console downloader. */
+export const ARIA2_VERSION = '1.37.0'
+/** Archive the pinned release publishes for Windows (a plain ZIP, not an installer). */
+export const ARIA2_ARCHIVE = `aria2-${ARIA2_VERSION}-win-64bit-build1.zip`
+/** Release tag the archive lives under on GitHub. */
+export const ARIA2_RELEASE = `release-${ARIA2_VERSION}`
+/** Pinned download; no other version or mirror is substituted. */
+export const ARIA2_URL = `https://github.com/aria2/aria2/releases/download/${ARIA2_RELEASE}/${ARIA2_ARCHIVE}`
+/** SHA-256 of {@link ARIA2_URL}; an archive that does not match is never used. */
+export const ARIA2_SHA256 = '67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288'
+/** Path of the console downloader inside the aria2 archive. */
+export const ARIA2_ENTRY = `aria2-${ARIA2_VERSION}-win-64bit-build1/aria2c.exe`
+/** Name the executable is staged under. */
+export const ARIA2_EXECUTABLE = 'aria2c.exe'
+
 /** Manifest file name inside the packaged directory. */
 export const NATIVE_TOOLS_MANIFEST = 'manifest.json'
 
@@ -129,6 +145,16 @@ export function sevenZipArchivePath(cacheRoot) {
 }
 
 /**
+ * Cached archive path for the pinned aria2 release.
+ * @param cacheRoot - {@link nativeToolsCacheRoot} result.
+ * @returns `<cache>/native-tools/aria2/v1.37.0/win32-x64/aria2-1.37.0-win-64bit-build1.zip`.
+ */
+export function aria2ArchivePath(cacheRoot) {
+  return join(cacheRoot, 'native-tools', 'aria2', `v${ARIA2_VERSION}`,
+    `${NATIVE_TOOLS_PLATFORM}-${NATIVE_TOOLS_ARCHITECTURE}`, ARIA2_ARCHIVE)
+}
+
+/**
  * SHA-256 of a file, lowercase hex.
  * @param path - File to digest.
  * @returns the digest.
@@ -141,6 +167,8 @@ export function fileDigest(path) {
 export const GLTFPACK_PIN = Object.freeze({ url: GLTFPACK_URL, sha256: GLTFPACK_SHA256 })
 /** The pinned 7-Zip release: one URL, one digest, no substitute. */
 export const SEVENZIP_PIN = Object.freeze({ url: SEVENZIP_URL, sha256: SEVENZIP_SHA256 })
+/** The pinned aria2 release: one URL, one digest, no substitute. */
+export const ARIA2_PIN = Object.freeze({ url: ARIA2_URL, sha256: ARIA2_SHA256 })
 
 /**
  * Whether a file is the archive one pin describes.
@@ -306,6 +334,20 @@ export async function ensureSevenZipArchive(options) {
 }
 
 /**
+ * Acquire the pinned aria2 archive.
+ * @param options - Cache inputs, as {@link ensurePinnedArchive}.
+ * @returns the verified archive path, or `undefined` when unavailable.
+ */
+export async function ensureAria2Archive(options) {
+  return ensurePinnedArchive({
+    ...options,
+    path: aria2ArchivePath(options.cacheRoot),
+    label: 'aria2',
+    pin: options.pin ?? ARIA2_PIN,
+  })
+}
+
+/**
  * Download one archive to a path.
  * @param url - Pinned URL.
  * @param destination - Temporary file the caller verifies before renaming.
@@ -403,6 +445,32 @@ async function extractSevenZipArchive(archive, directory) {
 }
 
 /**
+ * Extract `aria2c.exe` out of the pinned aria2 ZIP.
+ *
+ * The release publishes one plain ZIP per platform, holding the console
+ * downloader beside its README, changelog and licences; only the executable is
+ * staged, because nothing else is started or shipped.
+ * @param options - Extraction inputs.
+ * @param options.archive - Verified archive.
+ * @param options.destination - Staged native-tools directory.
+ * @param options.extract - Archive extractor; injected by tests.
+ * @returns `true` when a usable executable was staged, `false` when the archive had none.
+ */
+export async function stageAria2({ archive, destination, extract = extractArchive }) {
+  const staging = join(destination, `.unpack-aria2-${String(process.pid)}-${String(Date.now())}`)
+  mkdirSync(staging, { recursive: true })
+  try {
+    await extract(archive, staging)
+    const found = join(staging, ...ARIA2_ENTRY.split('/'))
+    if (!isStagedExecutable(found)) return false
+    copyFileSync(found, join(destination, ARIA2_EXECUTABLE))
+    return isStagedExecutable(join(destination, ARIA2_EXECUTABLE))
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
+}
+
+/**
  * Write the manifest that tells the runtime what was staged.
  * @param directory - Staged native-tools directory.
  * @param manifest - Manifest to write.
@@ -417,11 +485,11 @@ export function writeManifest(directory, manifest) {
 /**
  * Stage every native tool for the Windows distribution.
  *
- * Failure policy follows ownership: Xiaoqiu and 7za are required, so a failed
- * build or acquisition throws and blocks packaging; gltfpack is optional, so a
- * failed acquisition only warns and is omitted from both the directory and the
- * manifest. A stale executable can never survive, because the staging directory
- * is recreated from nothing.
+ * Failure policy follows ownership: Xiaoqiu, 7za and aria2 are required, so a
+ * failed build or acquisition throws and blocks packaging; gltfpack is optional,
+ * so a failed acquisition only warns and is omitted from both the directory and
+ * the manifest. A stale executable can never survive, because the staging
+ * directory is recreated from nothing.
  * @param options - Staging inputs.
  * @param options.buildRoot - Target build directory.
  * @param options.xiaoqiuSource - `packages/dsh-xiaoqiu` checkout.
@@ -432,6 +500,8 @@ export function writeManifest(directory, manifest) {
  * @param options.stageGltfpack - gltfpack stager; injected by tests.
  * @param options.ensureSevenZip - 7za archive acquirer; injected by tests.
  * @param options.stageSevenZip - 7za stager; injected by tests.
+ * @param options.ensureAria2 - aria2 archive acquirer; injected by tests.
+ * @param options.stageAria2 - aria2 stager; injected by tests.
  * @returns the staged directory and manifest.
  */
 export async function stageNativeTools({
@@ -441,6 +511,8 @@ export async function stageNativeTools({
   stageGltfpack: stageGltfpackImpl = stageGltfpack,
   ensureSevenZip = ensureSevenZipArchive,
   stageSevenZip: stageSevenZipImpl = stageSevenZip,
+  ensureAria2 = ensureAria2Archive,
+  stageAria2: stageAria2Impl = stageAria2,
 }) {
   const directory = resetDirectory(nativeToolsTargetDirectory(buildRoot))
   const xiaoqiu = stageXiaoqiuImpl({ sourceDirectory: xiaoqiuSource, destination: directory })
@@ -461,6 +533,22 @@ export async function stageNativeTools({
     version: SEVENZIP_VERSION,
     source: SEVENZIP_URL,
     sha256: SEVENZIP_SHA256,
+  }
+  const aria2Archive = await ensureAria2({ cacheRoot, warn })
+  if (aria2Archive === undefined) {
+    throw new Error('native tools: the pinned aria2 archive could not be acquired, so aria2c.exe cannot be staged. '
+      + `Seed the cache with a copy of ${ARIA2_ARCHIVE} at ${aria2ArchivePath(cacheRoot)}, `
+      + 'or point DSH_DESKTOP_NATIVE_TOOLS_CACHE_DIR at a cache that has it.')
+  }
+  if (!await stageAria2Impl({ archive: aria2Archive, destination: directory })) {
+    throw new Error(`native tools: the aria2 archive contained no usable ${ARIA2_ENTRY}`)
+  }
+  tools.aria2 = {
+    available: true,
+    executable: ARIA2_EXECUTABLE,
+    version: ARIA2_VERSION,
+    source: ARIA2_URL,
+    sha256: ARIA2_SHA256,
   }
   const archive = await ensureArchive({ cacheRoot, warn })
   if (archive !== undefined) {
@@ -508,6 +596,16 @@ export function validateStagedNativeTools(directory, manifest) {
     throw new Error(`native tools: staged ${SEVENZIP_EXECUTABLE} is missing from ${directory}`)
   } else if (!isStagedExecutable(stagedSevenZip)) {
     throw new Error(`native tools: the manifest advertises 7za but ${SEVENZIP_EXECUTABLE} is unusable`)
+  }
+  const aria2 = manifest.tools.aria2
+  const stagedAria2 = join(directory, ARIA2_EXECUTABLE)
+  if (aria2 === undefined) {
+    if (existsSync(stagedAria2)) {
+      throw new Error(`native tools: ${ARIA2_EXECUTABLE} is staged but not in the manifest`)
+    }
+    throw new Error(`native tools: staged ${ARIA2_EXECUTABLE} is missing from ${directory}`)
+  } else if (!isStagedExecutable(stagedAria2)) {
+    throw new Error(`native tools: the manifest advertises aria2 but ${ARIA2_EXECUTABLE} is unusable`)
   }
   const gltfpack = manifest.tools.gltfpack
   const stagedGltfpack = join(directory, 'gltfpack.exe')
