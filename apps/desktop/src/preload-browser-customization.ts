@@ -1,18 +1,14 @@
-/** Document-start bridge that runs the host-approved Browser guest customization in the page's main world. */
+/** Document-start bridge that runs the host-approved customization in the page's main world. */
 import { ipcRenderer, webFrame } from 'electron'
 import { DESKTOP_IPC } from './ipc.ts'
 
-function withinSameOriginFrame(): boolean {
-  if (process.isMainFrame) return true
-  try {
-    return location.origin !== 'null' && window.top !== null && window.top.location.origin === location.origin
-  } catch {
-    // A cross-origin ancestor cannot be read and is never customized.
-    return false
-  }
+// Only web documents can match a bundle. Application documents use dsh-app:// and
+// Browser guests start on about:blank, so neither pays for a synchronous request.
+function isWebDocument(): boolean {
+  return location.protocol === 'https:' || location.protocol === 'http:'
 }
 
-if (withinSameOriginFrame()) {
+if (isWebDocument()) {
   const source: unknown = ipcRenderer.sendSync(DESKTOP_IPC.browserCustomizationSource)
   if (typeof source === 'string' && source.length > 0) {
     void webFrame.executeJavaScript(source).catch((error: unknown) => {

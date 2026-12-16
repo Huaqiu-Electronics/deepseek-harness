@@ -77,6 +77,7 @@ function guestWith(top: FakeFrame): { guest: WebContents; destroy: () => void } 
   const guest = {
     isDestroyed: () => destroyed,
     mainFrame: top,
+    once: vi.fn(),
   }
   return {
     guest: guest as never,
@@ -256,6 +257,65 @@ describe('DesktopBrowserCustomizations', () => {
     expect(iframe.executed).toEqual(['window.__cleanup?.()', 'window.__cleanup?.()'])
     dispose()
     expect(top.executed).toHaveLength(2)
+  })
+
+  it('enables swappable subframe preloads only for a host when a bundle is active', () => {
+    const host = new DesktopBrowserCustomizations({ preload: 'preload.cjs', bundles: [bundle] })
+    const preferences: WebPreferences = { sandbox: true, contextIsolation: true }
+    host.configureHostPreferences(preferences)
+    expect(preferences.nodeIntegrationInSubFrames).toBe(true)
+    const inactive = new DesktopBrowserCustomizations({ preload: 'preload.cjs' })
+    const unchanged: WebPreferences = { sandbox: true, contextIsolation: true }
+    inactive.configureHostPreferences(unchanged)
+    expect(unchanged.nodeIntegrationInSubFrames).toBeUndefined()
+  })
+
+  it('registers the sandboxed session preload and unregisters it on disposal', () => {
+    const registered: unknown[] = []
+    const unregistered: string[] = []
+    const browserSession = {
+      registerPreloadScript: vi.fn((script: unknown) => {
+        registered.push(script)
+        return 'dsh-browser-customization-frame'
+      }),
+      unregisterPreloadScript: vi.fn((id: string) => { unregistered.push(id) }),
+    }
+    const host = new DesktopBrowserCustomizations({ preload: 'preload.cjs', bundles: [bundle] })
+    host.installSessionPreload(browserSession as never)
+    expect(registered).toEqual([{
+      type: 'frame', filePath: 'preload.cjs', id: 'dsh-browser-customization-frame',
+    }])
+    host.dispose()
+    expect(unregistered).toEqual(['dsh-browser-customization-frame'])
+  })
+
+  it('answers matching cross-origin iframe documents embedded in an application host', () => {
+    const appDocument = frame('dsh-app://app/index.html')
+    const orderFrame = frame(BOM_URL, { parent: appDocument })
+    const nestedFrame = frame(PCB_URL, { parent: orderFrame })
+    const unrelatedFrame = frame('https://ads.example/bom/index', { parent: appDocument })
+    const { guest: hostContents } = guestWith(appDocument)
+    const host = new DesktopBrowserCustomizations({ preload: 'preload.cjs', bundles: [bundle] })
+
+    // The application host is not authorized until attached.
+    const beforeAttach = request(hostContents, orderFrame as never)
+    host.handleSourceRequest(beforeAttach.event)
+    expect(beforeAttach.value()).toBeNull()
+
+    const dispose = host.attachHost(hostContents)
+    for (const accepted of [orderFrame, nestedFrame]) {
+      const answer = request(hostContents, accepted as never)
+      host.handleSourceRequest(answer.event)
+      expect(answer.value()).toBe('window.__injected = true')
+    }
+    const denied = request(hostContents, unrelatedFrame as never)
+    host.handleSourceRequest(denied.event)
+    expect(denied.value()).toBeNull()
+
+    dispose()
+    expect(orderFrame.executed).toEqual(['window.__cleanup?.()'])
+    expect(nestedFrame.executed).toEqual(['window.__cleanup?.()'])
+    expect(unrelatedFrame.executed).toEqual([])
   })
 
   it('skips cleanup for a destroyed guest', () => {

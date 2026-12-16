@@ -303,7 +303,7 @@ function platformLoginUrl(authorizeUrl: string): string {
 const DFM_UI_ARGUMENT = '--dsh-dfm-ui=1'
 const dfmUiEnabled = process.platform === 'win32' && process.env.DSH_DESKTOP_DFM_UI === '1'
 
-function createWindow(preload: string, show = false, primary = false): BrowserWindow {
+function createWindow(preload: string, show = false, primary = false, subframePreload = false): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -337,6 +337,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
       sandbox: true,
       webSecurity: true,
       webviewTag: primary,
+      ...(subframePreload ? { nodeIntegrationInSubFrames: true } : {}),
       devTools: true,
       // The renderer cannot read the environment; the window carries the DFM
       // opt-in to the preload, which is the only place `dshDesktop.dfm.supported`
@@ -970,6 +971,7 @@ async function main(): Promise<void> {
   })
 
   ipcMain.on(DESKTOP_IPC.browserCustomizationSource, browserCustomizations.handleSourceRequest)
+  browserCustomizations.installSessionPreload(session.defaultSession)
   ipcMain.handle(DESKTOP_IPC.browserAcquire, (event, workspace: unknown) => {
     assertProductSender(event)
     return browserGuests.acquire(event.sender, workspace)
@@ -1627,8 +1629,9 @@ async function main(): Promise<void> {
   requestToolchainSetup = requestSetup
 
   const createMainWindow = (): BrowserWindow => {
-    const window = createWindow(appPreload, false, true)
+    const window = createWindow(appPreload, false, true, browserCustomizations.active)
     mainWindow = window
+    browserCustomizations.attachHost(window.webContents)
     browserGuests.bind(window, (guest, name) => shortcuts.attachGuest(window, guest, name))
     shortcuts.attach(window)
     window.on('focus', automaticCheck)
