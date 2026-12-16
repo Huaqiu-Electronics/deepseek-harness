@@ -32,11 +32,21 @@ export type WebShell = 'desktop' | 'web'
 /** Cordis service key carrying {@link WebShell}. */
 export const HOST_SHELL_SERVICE = 'hostShell'
 
+/**
+ * Cordis service key carrying whether the desktop host can embed native windows
+ * inside the workspace (Windows desktop shell with its Win32 host addon). False
+ * for every browser and every non-Windows desktop host. Published before any
+ * plugin mounts, next to `hostShell`, as the single source of truth plugins read
+ * through their host-context helper.
+ */
+export const NATIVE_EMBEDDING_SERVICE = 'nativeEmbedding'
+
 /** Browser boot entry consumed by `apps/web`. */
 export class AppWebEntry {
   private readonly container: HTMLElement
   private readonly seams: BootSeams | undefined
   private readonly shell: WebShell
+  private readonly nativeEmbedding: boolean
   private readonly page: BootPage
   private ctx: Context | undefined
   private stopDragRecall: (() => void) | undefined
@@ -48,11 +58,13 @@ export class AppWebEntry {
    * @param container - Application mount point.
    * @param seams - Optional module transport replacement.
    * @param shell - Shell hosting the bundle; the Electron renderer passes `desktop`.
+   * @param nativeEmbedding - Whether the desktop host offers native window embedding.
    */
-  constructor(container: HTMLElement, seams?: BootSeams, shell: WebShell = 'web') {
+  constructor(container: HTMLElement, seams?: BootSeams, shell: WebShell = 'web', nativeEmbedding = false) {
     this.container = container
     this.seams = seams
     this.shell = shell
+    this.nativeEmbedding = nativeEmbedding && shell === 'desktop'
     this.page = new BootPage(container)
   }
 
@@ -101,6 +113,7 @@ export class AppWebEntry {
       // Before any row mounts: a plugin must not guess from a global or a URL
       // whether the Electron renderer or a browser is drawing it.
       ctx.provide(HOST_SHELL_SERVICE, this.shell)
+      ctx.provide(NATIVE_EMBEDDING_SERVICE, this.nativeEmbedding)
       this.page.setTotal(this.manifest.plugins.length)
       await prefetching
       await bootClient({

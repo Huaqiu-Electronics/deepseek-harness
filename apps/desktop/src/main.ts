@@ -8,6 +8,7 @@ import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 import { access, readFile, writeFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -26,16 +27,17 @@ import {
   type MenuItemConstructorOptions,
 } from 'electron'
 import { resolveDesktopPaths } from './paths.ts'
-import { applyProductHome } from '@deepseek-ai/dsh-home-paths'
+import { applyProductHome, dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { DesktopProjectManager } from './project-manager.ts'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
 import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-view.ts'
+import { DesktopDfmHost, type DfmBounds } from './dfm-host.ts'
 import { installDesktopFileDrag } from './file-drag.ts'
 import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
 import { DesktopBackendController } from './backend-controller.ts'
 import { DESKTOP_LEGACY_PROTOCOL_SCHEME, DESKTOP_PRODUCT_NAME, DESKTOP_PROTOCOL_SCHEME } from './branding.ts'
-import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
+import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopDfmResult, type DesktopUpdateState } from './ipc.ts'
 import { readDeviceInfo } from './device-info.ts'
 import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
 import type { DesktopMessages } from './locale.ts'
@@ -114,6 +116,16 @@ const rendererConsole = new RendererConsoleTail()
 // Platform-conventional logs directory (macOS ~/Library/Logs/<name>, otherwise under userData);
 // set before ready so the first fatal report already resolves under it.
 app.setAppLogsPath()
+
+// Native window embedding (the DFM tab's HQDFM window is a child HWND inside the
+// workspace): Chromium's DirectComposition layer and GPU compositing both paint over
+// Win32 child windows, so both presentation paths are switched off for the whole
+// shell on Windows. Must happen before app.whenReady(); the GPU process itself stays
+// enabled, so WebGL and hardware rasterization keep working.
+if (process.platform === 'win32') {
+  app.commandLine.appendSwitch('disable-direct-composition')
+  app.commandLine.appendSwitch('disable-gpu-compositing')
+}
 
 function currentDesktopLocale(): ReturnType<typeof resolveDesktopLocale> {
   return resolveDesktopLocale(windowsLanguage ?? app.getLocale())
@@ -281,6 +293,14 @@ function platformLoginUrl(authorizeUrl: string): string {
   return url.href
 }
 
+/**
+ * Opt-in switch for the DFM workbench integration while it is under test: the
+ * rail destination and the HQDFM settings row appear only when the operator
+ * launches the app with `DSH_DESKTOP_DFM_UI=1` in its environment.
+ */
+const DFM_UI_ARGUMENT = '--dsh-dfm-ui=1'
+const dfmUiEnabled = process.platform === 'win32' && process.env.DSH_DESKTOP_DFM_UI === '1'
+
 function createWindow(preload: string, show = false, primary = false): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
@@ -316,6 +336,10 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
       webSecurity: true,
       webviewTag: primary,
       devTools: true,
+      // The renderer cannot read the environment; the window carries the DFM
+      // opt-in to the preload, which is the only place `dshDesktop.dfm.supported`
+      // is computed.
+      ...(dfmUiEnabled ? { additionalArguments: [DFM_UI_ARGUMENT] } : {}),
     },
   })
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -595,6 +619,18 @@ async function main(): Promise<void> {
   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : 'darwin',
     owner => isMandatory() || updateOverlays.input(owner).blocked)
+  /**
+   * Owns the embedded HQDFM window for the DFM workbench tab (Windows only; a
+   * no-op host elsewhere). Status is pushed to the main window as it changes.
+   */
+  const dfmHost = new DesktopDfmHost({
+    window: () => mainWindow,
+    onStatus: (status) => {
+      const owner = mainWindow
+      if (owner !== undefined && !owner.isDestroyed()) owner.webContents.send(DESKTOP_IPC.dfmState, status)
+    },
+  })
+  app.on('will-quit', () => { dfmHost.dispose() })
   const backend = new DesktopBackendController((onFailure) => {
     const hostInspectPort = developmentHostInspectPort(development)
     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject,
@@ -833,7 +869,6 @@ async function main(): Promise<void> {
     // A confirmation on a hidden window would go unseen, so it waits for the next show; the mandatory
     // flow keeps its own taskbar and Dock attention instead.
     if (!isMandatory()) await windowShown()
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A quit can begin while the show is awaited.
     if (quitting) return state
     return updates.install(version, revision)
   }
@@ -967,6 +1002,68 @@ async function main(): Promise<void> {
     platformView.setBounds(platformBounds(bounds))
   })
   ipcMain.handle(PLATFORM_IPC.close, (event) => { assertMainApplication(event); platformView.close() })
+  const dfmBoundsOf = (value: unknown): DfmBounds => {
+    if (value === null || typeof value !== 'object') throw new Error('DFM bounds must be an object')
+    const record = value as Record<string, unknown>
+    const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(key => record[key])
+    if (typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number'
+      || ![x, y, width, height].every(number => Number.isFinite(number)) || width <= 0 || height <= 0) {
+      throw new Error('DFM bounds must be finite numbers with a positive size')
+    }
+    const dpr = record.devicePixelRatio
+    return { x, y, width, height, devicePixelRatio: typeof dpr === 'number' && Number.isFinite(dpr) && dpr > 0 ? dpr : 1 }
+  }
+  /**
+   * The signed-in Huaqiu account the shell's own login persisted under the product
+   * home (`auth/session.json`). The token stays inside the main process: it is only
+   * ever handed to the HQDFM command line, never logged and never sent to a renderer.
+   */
+  const readDfmIdentity = (): { token: string | null; userId: string | null } => {
+    try {
+      const parsed = JSON.parse(readFileSync(dshHomePath('auth', 'session.json'), 'utf8')) as { token?: unknown; id?: unknown; userId?: unknown }
+      const token = typeof parsed.token === 'string' && parsed.token.trim() !== '' ? parsed.token.trim() : null
+      const rawId = typeof parsed.id === 'string' ? parsed.id : (typeof parsed.userId === 'string' ? parsed.userId : undefined)
+      const userId = rawId !== undefined && rawId.trim() !== '' ? rawId.trim() : null
+      return { token, userId }
+    } catch {
+      return { token: null, userId: null }
+    }
+  }
+  ipcMain.handle(DESKTOP_IPC.dfmStart, async (event, options: unknown): Promise<DesktopDfmResult> => {
+    assertMainApplication(event)
+    try {
+      if (options === null || typeof options !== 'object') throw new Error('DFM start options must be an object')
+      const { executable, gerberPath, bounds } = options as Record<string, unknown>
+      if (typeof executable !== 'string' || typeof gerberPath !== 'string') throw new Error('DFM start requires an executable and a Gerber directory')
+      const identity = readDfmIdentity()
+      await dfmHost.start({ executable, token: identity.token, userId: identity.userId, gerberPath, bounds: dfmBoundsOf(bounds) })
+      return { ok: true, status: dfmHost.status() }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error), status: dfmHost.status() }
+    }
+  })
+  ipcMain.handle(DESKTOP_IPC.dfmOpenGerber, async (event, path: unknown): Promise<DesktopDfmResult> => {
+    assertMainApplication(event)
+    if (typeof path !== 'string') return { ok: false, error: 'Gerber directory must be text', status: dfmHost.status() }
+    const result = await dfmHost.openGerber(path)
+    return { ...result, status: dfmHost.status() }
+  })
+  ipcMain.handle(DESKTOP_IPC.dfmBounds, (event, bounds: unknown) => {
+    assertMainApplication(event)
+    dfmHost.setBounds(dfmBoundsOf(bounds))
+  })
+  ipcMain.handle(DESKTOP_IPC.dfmVisible, (event, visible: unknown) => {
+    assertMainApplication(event)
+    if (typeof visible === 'boolean') dfmHost.setVisible(visible)
+  })
+  ipcMain.handle(DESKTOP_IPC.dfmStop, async (event) => {
+    assertMainApplication(event)
+    await dfmHost.stop()
+  })
+  ipcMain.handle(DESKTOP_IPC.dfmStatus, (event) => {
+    assertMainApplication(event)
+    return dfmHost.status()
+  })
   // Only the main window may synchronize its palette with the native material.
   ipcMain.on(DESKTOP_IPC.nativeThemeSet, (event, source: unknown) => {
     if (mainWindow === undefined || event.sender !== mainWindow.webContents) return
@@ -1541,6 +1638,12 @@ async function main(): Promise<void> {
       window.on('show', () => { sessionEnding = false })
     }
     window.on('closed', () => { if (mainWindow === window) mainWindow = undefined })
+    if (process.platform === 'win32') {
+      // Restored or uncovered window: the embedded HQDFM window was hidden with its
+      // parent and Windows discarded its pixels, so ask for a repaint (coalesced).
+      window.on('restore', () => { dfmHost.notifyExposed('restore') })
+      window.on('show', () => { dfmHost.notifyExposed('show') })
+    }
     window.webContents.on('console-message', (details) => {
       if (details.level !== 'error') return
       rendererConsole.push(`${details.sourceId}:${String(details.lineNumber)} ${details.message}`)
@@ -1656,6 +1759,7 @@ async function main(): Promise<void> {
       }),
       platformView.dispose(),
       disposeFileDrag(),
+      dfmHost.stop(),
     ].map(cleanup => cleanup.catch((error: unknown) => { console.error(error) })))
       .then(() => { app.quit() })
   }
@@ -1670,6 +1774,7 @@ async function main(): Promise<void> {
       mandatoryUI?.dispose()
       // Installation preparation already awaited Platform storage cleanup.
       void platformView.dispose().catch((error: unknown) => { console.error(error) })
+      void dfmHost.stop().catch((error: unknown) => { console.error(error) })
       return
     }
     if (quitting) return

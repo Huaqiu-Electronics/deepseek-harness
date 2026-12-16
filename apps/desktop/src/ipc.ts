@@ -28,6 +28,13 @@ export const DESKTOP_IPC = {
   browserAcquire: 'dsh-desktop:browser-acquire',
   browserRelease: 'dsh-desktop:browser-release',
   browserOpenRequested: 'dsh-desktop:browser-open-requested',
+  dfmStart: 'dsh-desktop:dfm-start',
+  dfmOpenGerber: 'dsh-desktop:dfm-open-gerber',
+  dfmBounds: 'dsh-desktop:dfm-bounds',
+  dfmVisible: 'dsh-desktop:dfm-visible',
+  dfmStop: 'dsh-desktop:dfm-stop',
+  dfmStatus: 'dsh-desktop:dfm-status',
+  dfmState: 'dsh-desktop:dfm-state',
   directoryPick: 'dsh-desktop:directory-pick',
   fileDragPrepare: 'dsh-desktop:file-drag-prepare',
   fileDragCancel: 'dsh-desktop:file-drag-cancel',
@@ -91,11 +98,73 @@ export interface DesktopUpdatePresentation {
   readonly configurationError?: DesktopChannelState['error']
 }
 
+/** Rectangle of the DFM content area in CSS pixels relative to the window viewport. */
+export interface DesktopDfmBounds {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+  readonly devicePixelRatio: number
+}
+
+export type DesktopDfmHostState = 'idle' | 'starting' | 'attaching' | 'ready' | 'stopping'
+
+/** What HQDFM last reported about the session it was handed (never includes a token). */
+export interface DesktopDfmSession {
+  readonly tokenProvided: boolean
+  readonly tokenStatus: string
+  readonly tokenDetail?: string
+  readonly userId?: string
+  readonly gerberPath?: string
+  readonly gerberSource?: string
+  readonly gerberOk: boolean
+  readonly layerCount: number
+  readonly fileCount: number
+  readonly otherFileCount: number
+  readonly totalBytes: number
+  readonly error?: string
+  readonly updatedAt: string
+}
+
+export interface DesktopDfmStatus {
+  readonly state: DesktopDfmHostState
+  readonly running: boolean
+  readonly pid?: number
+  readonly gerberPath?: string
+  readonly error?: string
+  readonly session?: DesktopDfmSession
+}
+
+export interface DesktopDfmResult {
+  readonly ok: boolean
+  readonly error?: string
+  readonly layerCount?: number
+  readonly status: DesktopDfmStatus
+}
+
+/**
+ * DFM host bridge: lets the workbench embed a native HQDFM window in its content
+ * area. The authentication token never crosses this bridge — the main process
+ * supplies it from its own session file when it spawns HQDFM.
+ */
+export interface DesktopDfmBridge {
+  /** Whether this desktop host can embed native windows (Windows with the native addon). */
+  readonly supported: boolean
+  start(options: { executable: string; gerberPath: string; bounds: DesktopDfmBounds }): Promise<DesktopDfmResult>
+  openGerber(path: string): Promise<DesktopDfmResult>
+  setBounds(bounds: DesktopDfmBounds): void
+  setVisible(visible: boolean): void
+  stop(): Promise<void>
+  status(): Promise<DesktopDfmStatus>
+  subscribe(listener: (status: DesktopDfmStatus) => void): () => void
+}
+
 /** Product documents cannot supply update versions, package URLs, or installation authorization. */
 export interface DshDesktopProductApi {
   readonly fileActions: DesktopFileActions
   readonly protocolVersion: 1
   readonly browser: DesktopBrowserBridge
+  readonly dfm: DesktopDfmBridge
   readonly fileDrag: DesktopFileDrag
   readonly keyboard: DesktopKeyboardApi
   readonly shortcuts: DesktopShortcutsApi

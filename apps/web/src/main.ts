@@ -7,8 +7,11 @@ interface DesktopBootGlobal {
     failed(message: string): Promise<void>
     ready(): Promise<{ injections: Parameters<typeof applyIndexInjections>[0]; streamBaseUrl: string }>
   }
+  dshDesktop?: { readonly dfm?: { readonly supported?: boolean } }
 }
 const desktop = (globalThis as DesktopBootGlobal).dshDesktopBoot
+// The desktop preload reports whether this host can embed native windows (Windows only).
+const nativeEmbedding = (globalThis as DesktopBootGlobal).dshDesktop?.dfm?.supported === true
 const reportFailure = (reason: unknown): void => {
   if (desktop === undefined) throw reason
   void desktop.failed(reason instanceof Error ? reason.message : String(reason)).catch(console.error)
@@ -17,7 +20,7 @@ const reportFailure = (reason: unknown): void => {
 try {
   const el = document.getElementById('root')
   if (el === null) throw new Error('web app: missing #root')
-  const entry = new AppWebEntry(el, undefined, desktop === undefined ? 'web' : 'desktop')
+  const entry = new AppWebEntry(el, undefined, desktop === undefined ? 'web' : 'desktop', nativeEmbedding)
   if (desktop !== undefined) {
     const gate = (globalThis as { __DSH_BOOT_READY__?: PromiseWithResolvers<void> }).__DSH_BOOT_READY__
     if (gate === undefined) throw new Error('desktop web: boot readiness is missing')

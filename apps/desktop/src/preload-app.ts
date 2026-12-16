@@ -4,7 +4,7 @@ import type { FileSaveResult } from '@deepseek-ai/dsh-client-ui-file-actions/typ
 import type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-ai/dsh-client-ui-settings-general/types'
 import type { DesktopShortcutInput, ShortcutConfigSnapshot, ShortcutSaveResult } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { DESKTOP_IPC, SCHEME, type DshDesktopProductApi, type DesktopUpdatePresentation } from './ipc.ts'
+import { DESKTOP_IPC, SCHEME, type DesktopDfmBridge, type DesktopDfmResult, type DesktopDfmStatus, type DshDesktopProductApi, type DesktopUpdatePresentation } from './ipc.ts'
 import { PLATFORM_IPC } from './platform-ipc.ts'
 import { markDocumentPlatform, syncWindowFullscreen } from './preload-platform.ts'
 import { syncNativeTheme } from './preload-theme.ts'
@@ -13,6 +13,30 @@ import { installMandatoryUpdateOverlay } from './preload-mandatory-overlay.ts'
 import { createDesktopBrowserBridge } from './preload-browser.ts'
 import { registerPlaceOrderHandler } from './preload-place-order.ts'
 import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
+
+/** Main-process switch for the under-test DFM UI entrypoints (see `main.ts`). */
+const DFM_UI_ARGUMENT = '--dsh-dfm-ui=1'
+
+function createDfmBridge(): DesktopDfmBridge {
+  return {
+    // Native window embedding is a Windows-only capability of this host, and
+    // while the DFM integration is under test its UI entrypoints (the rail
+    // destination and the HQDFM settings row) stay hidden unless the operator
+    // launched the app with DSH_DESKTOP_DFM_UI=1.
+    supported: process.platform === 'win32' && process.argv.includes(DFM_UI_ARGUMENT),
+    start: options => ipcRenderer.invoke(DESKTOP_IPC.dfmStart, options) as Promise<DesktopDfmResult>,
+    openGerber: path => ipcRenderer.invoke(DESKTOP_IPC.dfmOpenGerber, path) as Promise<DesktopDfmResult>,
+    setBounds: (bounds) => { void ipcRenderer.invoke(DESKTOP_IPC.dfmBounds, bounds).catch(() => {}) },
+    setVisible: (visible) => { void ipcRenderer.invoke(DESKTOP_IPC.dfmVisible, visible).catch(() => {}) },
+    stop: () => ipcRenderer.invoke(DESKTOP_IPC.dfmStop) as Promise<void>,
+    status: () => ipcRenderer.invoke(DESKTOP_IPC.dfmStatus) as Promise<DesktopDfmStatus>,
+    subscribe(listener) {
+      const handle = (_event: Electron.IpcRendererEvent, status: DesktopDfmStatus): void => { listener(status) }
+      ipcRenderer.on(DESKTOP_IPC.dfmState, handle)
+      return () => { ipcRenderer.off(DESKTOP_IPC.dfmState, handle) }
+    },
+  }
+}
 
 function createProductApi(options: { readonly setupWindow: boolean }): DshDesktopProductApi {
   return {
@@ -23,6 +47,7 @@ function createProductApi(options: { readonly setupWindow: boolean }): DshDeskto
         Promise<{ bytes: Uint8Array; mediaType: string }>,
     },
     browser: createDesktopBrowserBridge(),
+    dfm: createDfmBridge(),
     fileDrag: {
       prepare: (source, requestId) => ipcRenderer.invoke(DESKTOP_IPC.fileDragPrepare, source, requestId) as
         Promise<FileDragHandle | undefined>,

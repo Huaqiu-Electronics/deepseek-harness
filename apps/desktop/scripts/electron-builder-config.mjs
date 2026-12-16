@@ -167,6 +167,12 @@ export function createElectronBuilderConfig(
       // Native helper programs are PE files a plugin can only start from disk, so they live beside
       // ASAR rather than inside it. `prepare:native-tools` stages the tree before the builder runs.
       ...(packagesWindows ? [{ from: join(buildPaths.root, 'native-tools'), to: 'native-tools' }] : []),
+      // Win32 native host addon for embedding the HQDFM window in the DFM workbench tab.
+      // Windows-only: no other platform loads it (`win32_host.node`).
+      ...(packagesWindows ? [{
+        from: fileURLToPath(new URL('../native/win32-host/build/Release/win32_host.node', import.meta.url)),
+        to: 'native/win32-host/win32_host.node',
+      }] : []),
       { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
       ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
