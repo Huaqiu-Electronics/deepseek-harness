@@ -126,7 +126,8 @@ function createProductApi(options: { readonly setupWindow: boolean }): DshDeskto
 
 // When subframe preloads are enabled for document-start website customization,
 // this shell preload also evaluates inside embedded pages. Only the top
-// application document owns the desktop bridge and appearance hooks.
+// application document owns the desktop bridge and appearance hooks; child
+// frames keep the neutral carrier marker.
 if (process.isMainFrame) {
   if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
     contextBridge.exposeInMainWorld('dshOnboarding', {
@@ -166,9 +167,6 @@ if (process.isMainFrame) {
   markDocumentPlatform()
   syncWindowFullscreen()
   syncNativeTheme()
-  // Main-process IPC also verifies the owning window and top frame.
-  const setupDocument = new URLSearchParams(location.search).get('hardware-toolchain-setup') === '1'
-  contextBridge.exposeInMainWorld('dshDesktop', location.protocol === `${SCHEME}:` && location.hostname === 'app' && process.isMainFrame ? createProductApi({ setupWindow: setupDocument }) : { protocolVersion: 1 })
 
   if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
     contextBridge.exposeInMainWorld('__DSH_LOCALE__', {
@@ -177,3 +175,7 @@ if (process.isMainFrame) {
     })
   }
 }
+
+// Main-process IPC also verifies the owning window and top frame.
+const setupDocument = process.isMainFrame && new URLSearchParams(location.search).get('hardware-toolchain-setup') === '1'
+contextBridge.exposeInMainWorld('dshDesktop', process.isMainFrame && location.protocol === `${SCHEME}:` && location.hostname === 'app' ? createProductApi({ setupWindow: setupDocument }) : { protocolVersion: 1 })

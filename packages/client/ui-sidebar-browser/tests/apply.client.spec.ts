@@ -56,7 +56,7 @@ async function boot(platform: ShortcutPlatform = 'macos', runtime: 'desktop' | '
   const openTabs = createSnapshotStore<readonly { sessionId: string; tabId: TabId }[]>([])
   const target = { sessionId: 'session', paneId: 'pane' }
   const sidebar = { openTabs, commandTarget: vi.fn<() => typeof target | undefined>(() => target),
-    openTabFromTarget: vi.fn() }
+    openTabFromTarget: vi.fn(), openTab: vi.fn() }
   const registry = new ShortcutRegistry(runtime, platform)
   ctx.provide('sidebarRight', sidebar as never)
   ctx.provide('shortcuts', { register: (command: ShortcutCommand) => registry.register(command) } as never)
@@ -76,6 +76,7 @@ describe('ui-sidebar-browser apply', () => {
       acquire,
       release: vi.fn(async () => {}),
       onOpenRequested: vi.fn(() => () => {}),
+      onTabRequested: vi.fn(() => () => {}),
     }
     vi.stubGlobal('dshDesktop', { protocolVersion, browser: bridge })
     const h = await boot()
@@ -165,6 +166,23 @@ describe('ui-sidebar-browser apply', () => {
     const h = await boot('macos', 'web')
     try { expect(h.registry.catalog.getSnapshot()[0]?.binding).toEqual({ code: 'KeyT', modifiers: ['alt', 'meta'] }) }
     finally { await h.fiber.dispose() }
+  })
+
+  it('opens a shell-requested destination in a new Browser tab', async () => {
+    let listener: ((url: string) => void) | undefined
+    const bridge: DesktopBrowserBridge = {
+      acquire: vi.fn(async () => ({ lease: 'test-lease' as DesktopBrowserLeaseId, partition: 'test-partition' })),
+      release: vi.fn(async () => {}),
+      onOpenRequested: vi.fn(() => () => {}),
+      onTabRequested: vi.fn((callback: (url: string) => void) => { listener = callback; return () => {} }),
+    }
+    vi.stubGlobal('dshDesktop', { protocolVersion: 1, browser: bridge })
+    const h = await boot()
+    try {
+      const url = 'https://smt.hqchip.com/bom/index?token=t'
+      listener?.(url)
+      expect(h.sidebar.openTab).toHaveBeenCalledExactlyOnceWith('browser', { params: { url } })
+    } finally { await h.fiber.dispose() }
   })
 
   it('removes every registration when the plugin is disposed', async () => {

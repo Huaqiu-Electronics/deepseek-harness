@@ -6,6 +6,7 @@ import { DESKTOP_IPC } from './ipc.ts'
 /** @returns browser operations that expose neither IPC nor Electron objects. */
 export function createDesktopBrowserBridge(): DesktopBrowserBridge {
   const listeners = new Map<DesktopBrowserLeaseId, Set<(url: string) => void>>()
+  const tabListeners = new Set<(url: string) => void>()
   ipcRenderer.on(DESKTOP_IPC.browserOpenRequested, (_event, request: unknown) => {
     if (typeof request !== 'object' || request === null || !('lease' in request) || !('url' in request)
       || typeof request.lease !== 'string' || typeof request.url !== 'string') return
@@ -14,6 +15,13 @@ export function createDesktopBrowserBridge(): DesktopBrowserBridge {
     for (const callback of [...callbacks]) {
       try { callback(request.url) }
       catch (error) { console.error('Desktop browser link handler failed', error) }
+    }
+  })
+  ipcRenderer.on(DESKTOP_IPC.browserTabRequested, (_event, request: unknown) => {
+    if (typeof request !== 'object' || request === null || !('url' in request) || typeof request.url !== 'string') return
+    for (const callback of [...tabListeners]) {
+      try { callback(request.url) }
+      catch (error) { console.error('Desktop browser tab handler failed', error) }
     }
   })
   return {
@@ -27,6 +35,10 @@ export function createDesktopBrowserBridge(): DesktopBrowserBridge {
         callbacks.delete(listener)
         if (callbacks.size === 0 && listeners.get(lease) === callbacks) listeners.delete(lease)
       }
+    },
+    onTabRequested(listener) {
+      tabListeners.add(listener)
+      return () => { tabListeners.delete(listener) }
     },
   }
 }

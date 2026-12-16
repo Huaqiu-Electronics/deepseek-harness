@@ -1,9 +1,8 @@
 /** Main-process ownership and fixed isolation policy for Sidebar webview guests. */
 import { randomUUID } from 'node:crypto'
-import { app, session, shell, type BrowserWindow, type Session, type WebContents } from 'electron'
+import { app, session, type BrowserWindow, type Session, type WebContents } from 'electron'
 import type { DesktopBrowserLeaseId, DesktopBrowserOpenRequest, DesktopBrowserReservation } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import { DESKTOP_IPC } from './ipc.ts'
-import { externalHandoff } from './embedded-navigation.ts'
 import type { DesktopBrowserCustomizations } from './browser-guest/customization/index.ts'
 
 interface GuestLease {
@@ -22,12 +21,10 @@ export class DesktopBrowserGuests {
 
   /**
    * @param hostUrl - current authenticated DSH Host, which guests cannot request.
-   * @param openExternal - system-browser launcher; the production default is Electron's own `shell`.
    * @param customizations - optional document-start customization host for this shell's guests.
    */
   constructor(
     private readonly hostUrl: () => string | undefined,
-    private readonly openExternal: (url: string) => Promise<void> = url => shell.openExternal(url),
     private readonly customizations?: DesktopBrowserCustomizations,
   ) {}
 
@@ -129,10 +126,8 @@ export class DesktopBrowserGuests {
         })
       })
       guest.setWindowOpenHandler(({ url, postBody }) => {
-        // A popup aimed at a host that refuses to be framed inside DSH goes to
-        // the system browser as well: opening it as another guest tab would
-        // reproduce the blank page in a second tab.
-        if (this.handoff(url)) return { action: 'deny' }
+        // A popup opens as another Browser tab through the renderer, keeping it
+        // under the same guest isolation and document-start customizations.
         const lease = attachedLease === undefined ? undefined : this.leases.get(attachedLease)
         if (attachedLease !== undefined && lease?.guest === guest && lease.owner === owner && !owner.isDestroyed()
           && postBody === undefined && this.allowedNavigation(url)) {
@@ -143,21 +138,12 @@ export class DesktopBrowserGuests {
       })
       guest.on('will-frame-navigate', (event) => {
         if (!event.isMainFrame) return
-        // The queue's next step (SMT quotation) is refused as a frame by its own
-        // CSP. Stop it here and let the OS browser show it, instead of drawing a
-        // blank tab the user has to guess about.
-        if (this.handoff(event.url)) {
-          event.preventDefault()
-          return
-        }
+        // The SMT quotation portal loads normally as a Browser tab guest, unlike
+        // inside an application-document iframe, so navigation stays in the guest.
         if (!this.allowedNavigation(event.url)) event.preventDefault()
       })
       guest.on('will-redirect', (event, url, _inPlace, mainFrame) => {
         if (!mainFrame) return
-        if (this.handoff(url)) {
-          event.preventDefault()
-          return
-        }
         if (!this.allowedNavigation(url)) event.preventDefault()
       })
       guest.on('will-attach-webview', (event) => { event.preventDefault() })
@@ -188,26 +174,6 @@ export class DesktopBrowserGuests {
         ? url.username !== '' || url.password !== '' || this.isApplicationHost(url)
         : !['about:', 'data:', 'blob:'].includes(url.protocol) })
     })
-  }
-
-  /**
-   * Finish a destination in the system browser when the tab cannot frame it.
-   *
-   * Called from every navigation entry point a guest has — main-frame navigation,
-   * a redirect on the way, and a popup request — so the hand-off does not depend
-   * on which gesture the page used. The URL carries the order session's token, so
-   * it is passed through untouched and never logged here.
-   * @param value - destination the guest asked to load.
-   * @returns true when the caller must cancel its own navigation.
-   */
-  private handoff(value: string): boolean {
-    const target = externalHandoff(value)
-    if (target === undefined) return false
-    void this.openExternal(target).catch(() => {
-      // A failed OS launch leaves the order page in place; the click is simply
-      // not repeated here, because a retry loop would multiply browser windows.
-    })
-    return true
   }
 
   private allowedNavigation(value: string): boolean {

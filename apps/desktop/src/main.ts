@@ -72,7 +72,7 @@ import { readDesktopRuntime } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
 import { DesktopBrowserCustomizations, type CustomizationBundle } from './browser-guest/customization/index.ts'
 import { loadHuaqiuUiCustom } from './browser-guest/customization/huaqiu-ui-custom.ts'
-import { externalHandoff } from './embedded-navigation.ts'
+import { browserTabHandoff } from './embedded-navigation.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
@@ -346,6 +346,11 @@ function createWindow(preload: string, show = false, primary = false, subframePr
     },
   })
   window.webContents.setWindowOpenHandler(({ url }) => {
+    const handoff = browserTabHandoff(url)
+    if (handoff !== undefined) {
+      window.webContents.send(DESKTOP_IPC.browserTabRequested, { url: handoff })
+      return { action: 'deny' }
+    }
     if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
     return { action: 'deny' }
   })
@@ -422,20 +427,20 @@ function createWindow(preload: string, show = false, primary = false, subframePr
       if (['http:', 'https:'].includes(destination.protocol)) void shell.openExternal(url)
     }
   })
-  // A frame the application document opens for a third party is a page this shell
-  // cannot vouch for. The Huaqiu order tab frames `hqpcb.com` and its "next" step
-  // navigates to `smt.hqchip.com`, which refuses to be framed by us at all
-  // (`frame-ancestors`), so the pane would stay blank behind a console error.
-  // Those destinations are finished in the system browser instead: nothing on the
-  // server changes, no policy is loosened, and the pane keeps the page it had.
-  // The URL carries the ordering token, so it is handed over and never logged.
+  // A frame the application document opens for a third party cannot always be
+  // framed by us. The Huaqiu order tab frames `hqpcb.com` and its "next" step
+  // navigates to `smt.hqchip.com`, which refuses the application document as an
+  // ancestor (`frame-ancestors`), so the pane would stay blank behind a console
+  // error. Finish those destinations in the embedded Browser tab instead: the
+  // webview guest opens the same URL normally. The URL carries the ordering
+  // token, so it is sent only over the dedicated renderer channel and never
+  // logged or persisted.
   const handoffFrame = (navigation: { readonly url: string; readonly isMainFrame: boolean; preventDefault: () => void }): void => {
     if (navigation.isMainFrame) return
-    const target = externalHandoff(navigation.url)
+    const target = browserTabHandoff(navigation.url)
     if (target === undefined) return
     navigation.preventDefault()
-    // One attempt only: a launch failure must not stack a second browser window.
-    void shell.openExternal(target).catch(() => {})
+    window.webContents.send(DESKTOP_IPC.browserTabRequested, { url: target })
   }
   window.webContents.on('will-frame-navigate', handoffFrame)
   window.webContents.on('will-redirect', handoffFrame)
@@ -595,7 +600,7 @@ async function main(): Promise<void> {
   const applicationUrl = `${SCHEME}://app/`
   let hostUrl: string | undefined
   let hostCookie: string | undefined
-  const browserGuests = new DesktopBrowserGuests(() => hostUrl, undefined, browserCustomizations)
+  const browserGuests = new DesktopBrowserGuests(() => hostUrl, browserCustomizations)
   let injections: readonly unknown[] = []
   let welcomeBackend: DesktopWelcomeBackend | undefined
   let reportedLaunch = false

@@ -311,3 +311,20 @@ it('exposes channel choices and scoped subscriptions without exposing updater ob
   dispose()
   expect(electron.ipcRenderer.off).toHaveBeenCalledWith(DESKTOP_IPC.updatesChannelChanged, handler)
 })
+
+it('forwards shell-requested Browser tabs and rejects malformed payloads', async () => {
+  vi.stubGlobal('location', new URL('dsh-app://app/index.html'))
+  await import('../src/preload-app.ts')
+  const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'dshDesktop')?.[1] as DshDesktopProductApi
+  const listener = vi.fn()
+  const dispose = api.browser.onTabRequested(listener)
+  const handler = electron.ipcRenderer.on.mock.calls.find(([channel]) => channel === DESKTOP_IPC.browserTabRequested)?.[1] as
+    (event: unknown, request: unknown) => void
+  handler({}, { url: 'https://smt.hqchip.com/bom/index?token=t' })
+  expect(listener).toHaveBeenCalledExactlyOnceWith('https://smt.hqchip.com/bom/index?token=t')
+  handler({}, { url: 42 })
+  handler({}, null)
+  expect(listener).toHaveBeenCalledTimes(1)
+  dispose()
+  expect(listener).toHaveBeenCalledTimes(1)
+})

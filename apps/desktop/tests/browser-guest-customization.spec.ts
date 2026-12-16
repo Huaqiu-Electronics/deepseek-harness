@@ -337,7 +337,7 @@ describe('DesktopBrowserGuests customization wiring', () => {
       pages: [{ host: 'smt.hqchip.com', pathPrefix: '/bom/index' }],
     }
     const host = new DesktopBrowserCustomizations({ preload: 'preload.cjs', bundles: [bundle] })
-    const guests = new DesktopBrowserGuests(() => 'http://127.0.0.1:5173/', () => Promise.resolve(), host)
+    const guests = new DesktopBrowserGuests(() => 'http://127.0.0.1:5173/', host)
     const owner = Object.assign(new EventEmitter(), {
       send: vi.fn(), isDestroyed: () => false, getURL: () => 'dsh-app://renderer/index.html',
     })

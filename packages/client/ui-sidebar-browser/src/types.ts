@@ -24,4 +24,6 @@ export interface DesktopBrowserBridge {
   release(lease: DesktopBrowserLeaseId): Promise<void>
   /** @param lease - originating guest. @param listener - approved URL consumer. @returns unsubscribe callback. */
   onOpenRequested(lease: DesktopBrowserLeaseId, listener: (url: string) => void): () => void
+  /** @param listener - receives URLs the shell wants opened in a new Browser tab. @returns unsubscribe callback. */
+  onTabRequested(listener: (url: string) => void): () => void
 }

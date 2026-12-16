@@ -28,6 +28,7 @@ export const DESKTOP_IPC = {
   browserAcquire: 'dsh-desktop:browser-acquire',
   browserRelease: 'dsh-desktop:browser-release',
   browserOpenRequested: 'dsh-desktop:browser-open-requested',
+  browserTabRequested: 'dsh-desktop:browser-tab-requested',
   browserCustomizationSource: 'dsh-desktop:browser-customization-source',
   dfmStart: 'dsh-desktop:dfm-start',
   dfmOpenGerber: 'dsh-desktop:dfm-open-gerber',
