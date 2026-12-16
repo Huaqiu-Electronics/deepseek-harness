@@ -70,6 +70,8 @@ import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
+import { DesktopBrowserCustomizations, type CustomizationBundle } from './browser-guest/customization/index.ts'
+import { loadHuaqiuUiCustom } from './browser-guest/customization/huaqiu-ui-custom.ts'
 import { externalHandoff } from './embedded-navigation.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
@@ -451,6 +453,19 @@ async function main(): Promise<void> {
   const updateJournal = journalDirectory === undefined ? undefined : new DesktopUpdateJournal(journalDirectory, app.getVersion())
   const resources = runtimeResources()
   const paths = resolveDesktopPaths()
+  // Read the bundled customization once, before any Browser guest exists, so
+  // document-start injection never waits for disk IO or a network request.
+  let bundledCustomization: CustomizationBundle | undefined
+  try {
+    bundledCustomization = await loadHuaqiuUiCustom(join(app.getAppPath(), 'resources', 'huaqiu-ui-custom'))
+  } catch (error) {
+    // A missing or damaged bundle disables only the website customization; Browser guests still work.
+    console.warn('desktop: bundled Huaqiu UI customization unavailable', error)
+  }
+  const browserCustomizations = new DesktopBrowserCustomizations({
+    preload: fileURLToPath(new URL('./preload-browser-customization.cjs', import.meta.url)),
+    bundles: bundledCustomization === undefined ? [] : [bundledCustomization],
+  })
   const development = !app.isPackaged
   const primaryRuntime = development
     ? developmentPrimaryRuntime()
@@ -579,7 +594,7 @@ async function main(): Promise<void> {
   const applicationUrl = `${SCHEME}://app/`
   let hostUrl: string | undefined
   let hostCookie: string | undefined
-  const browserGuests = new DesktopBrowserGuests(() => hostUrl)
+  const browserGuests = new DesktopBrowserGuests(() => hostUrl, undefined, browserCustomizations)
   let injections: readonly unknown[] = []
   let welcomeBackend: DesktopWelcomeBackend | undefined
   let reportedLaunch = false
@@ -630,7 +645,7 @@ async function main(): Promise<void> {
       if (owner !== undefined && !owner.isDestroyed()) owner.webContents.send(DESKTOP_IPC.dfmState, status)
     },
   })
-  app.on('will-quit', () => { dfmHost.dispose() })
+  app.on('will-quit', () => { dfmHost.dispose(); browserCustomizations.dispose() })
   const backend = new DesktopBackendController((onFailure) => {
     const hostInspectPort = developmentHostInspectPort(development)
     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject,
@@ -954,6 +969,7 @@ async function main(): Promise<void> {
     }
   })
 
+  ipcMain.on(DESKTOP_IPC.browserCustomizationSource, browserCustomizations.handleSourceRequest)
   ipcMain.handle(DESKTOP_IPC.browserAcquire, (event, workspace: unknown) => {
     assertProductSender(event)
     return browserGuests.acquire(event.sender, workspace)

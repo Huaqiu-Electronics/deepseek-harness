@@ -4,6 +4,7 @@ import { app, session, shell, type BrowserWindow, type Session, type WebContents
 import type { DesktopBrowserLeaseId, DesktopBrowserOpenRequest, DesktopBrowserReservation } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import { DESKTOP_IPC } from './ipc.ts'
 import { externalHandoff } from './embedded-navigation.ts'
+import type { DesktopBrowserCustomizations } from './browser-guest/customization/index.ts'
 
 interface GuestLease {
   readonly owner: WebContents
@@ -11,6 +12,7 @@ interface GuestLease {
   attached: boolean
   guest?: WebContents
   releaseInput?: () => void
+  releaseCustomization?: (() => void) | undefined
 }
 
 /** Owns workspace storage partitions independently from individual tab guests. */
@@ -21,10 +23,12 @@ export class DesktopBrowserGuests {
   /**
    * @param hostUrl - current authenticated DSH Host, which guests cannot request.
    * @param openExternal - system-browser launcher; the production default is Electron's own `shell`.
+   * @param customizations - optional document-start customization host for this shell's guests.
    */
   constructor(
     private readonly hostUrl: () => string | undefined,
     private readonly openExternal: (url: string) => Promise<void> = url => shell.openExternal(url),
+    private readonly customizations?: DesktopBrowserCustomizations,
   ) {}
 
   /**
@@ -60,6 +64,8 @@ export class DesktopBrowserGuests {
     if (lease === undefined) return
     if (lease.owner !== owner) throw new Error('desktop browser: guest belongs to another window')
     lease.releaseInput?.()
+    lease.releaseCustomization?.()
+    lease.releaseCustomization = undefined
     this.leases.delete(key)
     const guest = lease.guest
     if (guest !== undefined && !guest.isDestroyed()) {
@@ -96,6 +102,7 @@ export class DesktopBrowserGuests {
         webviewTag: false, plugins: false, navigateOnDragDrop: false, disableDialogs: true,
         devTools: !app.isPackaged,
       })
+      this.customizations?.configureGuestPreferences(preferences)
       params.httpreferrer = ''
     })
     owner.on('did-attach-webview', (_event, guest) => {
@@ -113,7 +120,13 @@ export class DesktopBrowserGuests {
         lease.guest = guest
         attachedLease = id
         lease.releaseInput = attachInput(guest, id)
-        guest.once('destroyed', () => { lease.releaseInput?.(); this.leases.delete(id) })
+        lease.releaseCustomization = this.customizations?.attach(guest) ?? undefined
+        guest.once('destroyed', () => {
+          lease.releaseInput?.()
+          lease.releaseCustomization?.()
+          lease.releaseCustomization = undefined
+          this.leases.delete(id)
+        })
       })
       guest.setWindowOpenHandler(({ url, postBody }) => {
         // A popup aimed at a host that refuses to be framed inside DSH goes to
