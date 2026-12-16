@@ -8,6 +8,22 @@ import { existsSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+// A Windows shell re-parses the joined command line, so an absolute executable
+// under a path with spaces (for example a Node.js install under "Application
+// Data") needs one argv token quoted. Direct executable paths need no shell.
+function windowsShell(command: string): boolean {
+  if (process.platform !== 'win32') return false
+  return !(/\.exe$/iu.test(command) && existsSync(command))
+}
+
+function commandLine(command: string, args: readonly string[]): [string, ...string[]] {
+  if (!windowsShell(command)) return [command, ...args]
+  const quote = (value: string): string => /[\s"]/u.test(value)
+    ? `"${value.replaceAll('"', '\\"')}"`
+    : value
+  return [quote(command), ...args.map(quote)]
+}
+
 /** Where and with what environment a release step runs a command. */
 export interface RunOptions {
   readonly cwd?: string
@@ -30,7 +46,9 @@ export interface CommandResult {
  * @returns The exit status and captured streams.
  */
 export function attempt(command: string, args: readonly string[], options: RunOptions = {}): CommandResult {
-  const result = spawnSync(command, [...args], { cwd: options.cwd, env: options.env, encoding: 'utf8' , shell: process.platform === 'win32' })
+  const shell = windowsShell(command)
+  const [executable, ...argv] = commandLine(command, args)
+  const result = spawnSync(executable, argv, { cwd: options.cwd, env: options.env, encoding: 'utf8', shell })
   if (result.error !== undefined) throw result.error
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
@@ -44,12 +62,14 @@ export function attempt(command: string, args: readonly string[], options: RunOp
  * @returns The exit status and captured streams.
  */
 export function attemptEchoed(command: string, args: readonly string[], options: RunOptions = {}): CommandResult {
-  const result = spawnSync(command, [...args], {
+  const shell = windowsShell(command)
+  const [executable, ...argv] = commandLine(command, args)
+  const result = spawnSync(executable, argv, {
     cwd: options.cwd,
     env: options.env,
     encoding: 'utf8',
     stdio: ['inherit', 'pipe', 'pipe'],
-    shell: process.platform === 'win32' })
+    shell })
   if (result.error !== undefined) throw result.error
   if (result.stdout !== '') process.stdout.write(result.stdout)
   if (result.stderr !== '') process.stderr.write(result.stderr)
@@ -83,11 +103,13 @@ export function capture(command: string, args: readonly string[], options: RunOp
  */
 export function runConcurrent(command: string, args: readonly string[], options: RunOptions = {}): Promise<void> {
   return new Promise((resolveRun, rejectRun) => {
-    const child = spawn(command, [...args], {
+    const shell = windowsShell(command)
+    const [executable, ...argv] = commandLine(command, args)
+    const child = spawn(executable, argv, {
       cwd: options.cwd,
       env: options.env,
       stdio: 'inherit',
-      shell: process.platform === 'win32',
+      shell,
     })
 
     child.once('error', rejectRun)
@@ -95,7 +117,7 @@ export function runConcurrent(command: string, args: readonly string[], options:
       if (status === 0) {
         resolveRun()
       } else {
-        rejectRun(new Error(`${command} ${args.join(' ')} exited with ${String(status ?? signal)}`))
+        rejectRun(new Error(`${commandLine(command, args).join(' ')} exited with ${String(status ?? signal)}`))
       }
     })
   })
