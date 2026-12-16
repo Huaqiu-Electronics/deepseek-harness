@@ -19,6 +19,8 @@
     "apps/desktop/src/keyboard.ts",
     "apps/desktop/src/keybindings.ts",
     "apps/desktop/src/browser-guests.ts",
+    "apps/desktop/src/browser-guest/customization/index.ts",
+    "apps/desktop/src/browser-guest/customization/huaqiu-ui-custom.ts",
     "apps/desktop/src/embedded-navigation.ts",
     "apps/desktop/src/ipc.ts",
     "apps/desktop/src/update-overlay.ts",
