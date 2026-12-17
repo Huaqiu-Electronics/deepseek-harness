@@ -13,14 +13,15 @@
  *   module never compiles it; it runs the package's existing `build.mjs`, so the
  *   assembly version keeps following the package version and there is one
  *   compiler invocation, not two.
- * - **gltfpack**, **7za** and **aria2c** are upstream release archives. They are
- *   pinned by URL and SHA-256 and cached outside the repository because a download
- *   per build is pure waste. An archive is only ever used after its digest
- *   matches; anything else is either reacquired (a corrupt cache entry) or refused
- *   (a mismatched download). gltfpack is optional — the PCB preview works without
- *   it — while 7za and aria2c are required: they are the installer's archive
- *   extractor and its downloader, and a build that silently shipped without
- *   either would leave every toolchain install with nothing to run.
+ * - **gltfpack**, **7za**, **aria2c** and **kicad-open-poc** are pinned release
+ *   inputs. They are pinned by URL and SHA-256 and cached outside the repository
+ *   because a download per build is pure waste. An input is only ever used after
+ *   its digest matches; anything else is either reacquired (a corrupt cache entry)
+ *   or refused (a mismatched download). gltfpack and kicad-open-poc are optional —
+ *   the PCB preview and KiCad's direct editor launch work without them — while 7za
+ *   and aria2c are required: they are the installer's archive extractor and its
+ *   downloader, and a build that silently shipped without either would leave every
+ *   toolchain install with nothing to run.
  *
  * @module desktop/native-tools
  */
@@ -45,6 +46,15 @@ export const GLTFPACK_ARCHIVE = 'gltfpack-windows.zip'
 export const GLTFPACK_URL = `https://github.com/zeux/meshoptimizer/releases/download/v${GLTFPACK_VERSION}/${GLTFPACK_ARCHIVE}`
 /** SHA-256 of {@link GLTFPACK_URL}; an archive that does not match is never used. */
 export const GLTFPACK_SHA256 = 'f6e9c09d66af23da3da71b86f0652d2413e81c734e0aecd1cd3d0e6e6e8645c0'
+
+/** Pinned kicad-open-poc release that provides the Windows one-click KiCad project launch. */
+export const KICAD_OPEN_POC_VERSION = '0.2.0'
+/** Executable name the pinned release publishes. */
+export const KICAD_OPEN_POC_EXECUTABLE = 'kicad-open-poc.exe'
+/** Pinned download; no other version or mirror is substituted. */
+export const KICAD_OPEN_POC_URL = `https://github.com/Huaqiu-Electronics/kicad-open-poc/releases/download/${KICAD_OPEN_POC_VERSION}/${KICAD_OPEN_POC_EXECUTABLE}`
+/** SHA-256 of {@link KICAD_OPEN_POC_URL}; an executable that does not match is never used. */
+export const KICAD_OPEN_POC_SHA256 = '7931f4fd7b75f134dcb93ca413e40e94fb06d49ce6e98a770735b6647e3202cf'
 
 /** Upstream 7-Zip release whose "extra" archive ships the console extractor. */
 export const SEVENZIP_VERSION = '26.06'
@@ -155,6 +165,16 @@ export function aria2ArchivePath(cacheRoot) {
 }
 
 /**
+ * Cached executable path for the pinned kicad-open-poc release.
+ * @param cacheRoot - {@link nativeToolsCacheRoot} result.
+ * @returns `<cache>/native-tools/kicad-open-poc/v0.2.0/win32-x64/kicad-open-poc.exe`.
+ */
+export function kicadOpenPocPath(cacheRoot) {
+  return join(cacheRoot, 'native-tools', 'kicad-open-poc', `v${KICAD_OPEN_POC_VERSION}`,
+    `${NATIVE_TOOLS_PLATFORM}-${NATIVE_TOOLS_ARCHITECTURE}`, KICAD_OPEN_POC_EXECUTABLE)
+}
+
+/**
  * SHA-256 of a file, lowercase hex.
  * @param path - File to digest.
  * @returns the digest.
@@ -169,6 +189,8 @@ export const GLTFPACK_PIN = Object.freeze({ url: GLTFPACK_URL, sha256: GLTFPACK_
 export const SEVENZIP_PIN = Object.freeze({ url: SEVENZIP_URL, sha256: SEVENZIP_SHA256 })
 /** The pinned aria2 release: one URL, one digest, no substitute. */
 export const ARIA2_PIN = Object.freeze({ url: ARIA2_URL, sha256: ARIA2_SHA256 })
+/** The pinned kicad-open-poc release: one URL, one digest, no substitute. */
+export const KICAD_OPEN_POC_PIN = Object.freeze({ url: KICAD_OPEN_POC_URL, sha256: KICAD_OPEN_POC_SHA256 })
 
 /**
  * Whether a file is the archive one pin describes.
@@ -348,6 +370,21 @@ export async function ensureAria2Archive(options) {
 }
 
 /**
+ * Acquire the pinned kicad-open-poc executable.
+ * @param options - Cache inputs, as {@link ensurePinnedArchive}.
+ * @returns the verified executable path, or `undefined` when unavailable.
+ */
+export async function ensureKicadOpenPoc(options) {
+  return ensurePinnedArchive({
+    ...options,
+    path: kicadOpenPocPath(options.cacheRoot),
+    label: 'kicad-open-poc',
+    download: options.download ?? downloadKicadOpenPoc,
+    pin: options.pin ?? KICAD_OPEN_POC_PIN,
+  })
+}
+
+/**
  * Download one archive to a path.
  * @param url - Pinned URL.
  * @param destination - Temporary file the caller verifies before renaming.
@@ -356,6 +393,43 @@ async function downloadArchive(url, destination) {
   const response = await fetch(url, { redirect: 'follow' })
   if (!response.ok) throw new Error(`${String(response.status)} ${response.statusText} from ${url}`)
   writeFileSync(destination, Buffer.from(await response.arrayBuffer()))
+}
+
+/**
+ * Acquire kicad-open-poc from its pinned URL, or seed it from a verified local build.
+ *
+ * `DSH_DESKTOP_KICAD_OPEN_POC_SOURCE` names a local `kicad-open-poc.exe` for
+ * builds that cannot reach GitHub; the file still has to match the pinned digest,
+ * so a local build is accepted only when it is byte-identical to the release.
+ * @param url - Pinned URL.
+ * @param destination - Temporary file the caller verifies before renaming.
+ */
+export async function downloadKicadOpenPoc(url, destination) {
+  const localSource = process.env.DSH_DESKTOP_KICAD_OPEN_POC_SOURCE
+  if (localSource !== undefined && localSource.trim() !== '') {
+    const source = localSource.trim()
+    if (!isAbsolute(source)) {
+      throw new Error('DSH_DESKTOP_KICAD_OPEN_POC_SOURCE must be an absolute path')
+    }
+    copyFileSync(source, destination)
+    return
+  }
+  await downloadArchive(url, destination)
+}
+
+/**
+ * Stage the verified kicad-open-poc executable.
+ * @param options - Staging inputs.
+ * @param options.executable - Verified cached executable.
+ * @param options.destination - Staged native-tools directory.
+ * @param options.sha256 - Expected digest; overridable by tests.
+ * @returns `true` when the executable was verified and staged.
+ */
+export function stageKicadOpenPoc({ executable, destination, sha256 = KICAD_OPEN_POC_SHA256 }) {
+  if (!existsSync(executable) || fileDigest(executable) !== sha256) return false
+  const target = join(destination, KICAD_OPEN_POC_EXECUTABLE)
+  copyFileSync(executable, target)
+  return isStagedExecutable(target) && fileDigest(target) === sha256
 }
 
 /**
@@ -486,10 +560,10 @@ export function writeManifest(directory, manifest) {
  * Stage every native tool for the Windows distribution.
  *
  * Failure policy follows ownership: Xiaoqiu, 7za and aria2 are required, so a
- * failed build or acquisition throws and blocks packaging; gltfpack is optional,
- * so a failed acquisition only warns and is omitted from both the directory and
- * the manifest. A stale executable can never survive, because the staging
- * directory is recreated from nothing.
+ * failed build or acquisition throws and blocks packaging; gltfpack and
+ * kicad-open-poc are optional, so a failed acquisition only warns and is omitted
+ * from both the directory and the manifest. A stale executable can never survive,
+ * because the staging directory is recreated from nothing.
  * @param options - Staging inputs.
  * @param options.buildRoot - Target build directory.
  * @param options.xiaoqiuSource - `packages/dsh-xiaoqiu` checkout.
@@ -502,6 +576,8 @@ export function writeManifest(directory, manifest) {
  * @param options.stageSevenZip - 7za stager; injected by tests.
  * @param options.ensureAria2 - aria2 archive acquirer; injected by tests.
  * @param options.stageAria2 - aria2 stager; injected by tests.
+ * @param options.ensureKicadOpenPoc - kicad-open-poc acquirer; injected by tests.
+ * @param options.stageKicadOpenPoc - kicad-open-poc stager; injected by tests.
  * @returns the staged directory and manifest.
  */
 export async function stageNativeTools({
@@ -513,6 +589,8 @@ export async function stageNativeTools({
   stageSevenZip: stageSevenZipImpl = stageSevenZip,
   ensureAria2 = ensureAria2Archive,
   stageAria2: stageAria2Impl = stageAria2,
+  ensureKicadOpenPoc: ensureKicadOpenPocImpl = ensureKicadOpenPoc,
+  stageKicadOpenPoc: stageKicadOpenPocImpl = stageKicadOpenPoc,
 }) {
   const directory = resetDirectory(nativeToolsTargetDirectory(buildRoot))
   const xiaoqiu = stageXiaoqiuImpl({ sourceDirectory: xiaoqiuSource, destination: directory })
@@ -565,6 +643,21 @@ export async function stageNativeTools({
       warn('native tools: the gltfpack archive contained no usable executable; packaging continues without it')
     }
   }
+  const kicadOpenPoc = await ensureKicadOpenPocImpl({ cacheRoot, warn })
+  if (kicadOpenPoc !== undefined) {
+    const staged = await stageKicadOpenPocImpl({ executable: kicadOpenPoc, destination: directory })
+    if (staged) {
+      tools.kicadOpenPoc = {
+        available: true,
+        executable: KICAD_OPEN_POC_EXECUTABLE,
+        version: KICAD_OPEN_POC_VERSION,
+        source: KICAD_OPEN_POC_URL,
+        sha256: KICAD_OPEN_POC_SHA256,
+      }
+    } else {
+      warn('native tools: kicad-open-poc is unusable; packaging continues without it')
+    }
+  }
   const manifest = {
     platform: NATIVE_TOOLS_PLATFORM,
     architecture: NATIVE_TOOLS_ARCHITECTURE,
@@ -615,6 +708,15 @@ export function validateStagedNativeTools(directory, manifest) {
     }
   } else if (!isStagedExecutable(stagedGltfpack)) {
     throw new Error('native tools: the manifest advertises gltfpack but its executable is unusable')
+  }
+  const kicadOpenPoc = manifest.tools.kicadOpenPoc
+  const stagedKicadOpenPoc = join(directory, KICAD_OPEN_POC_EXECUTABLE)
+  if (kicadOpenPoc === undefined) {
+    if (existsSync(stagedKicadOpenPoc)) {
+      throw new Error(`native tools: ${KICAD_OPEN_POC_EXECUTABLE} is staged but not in the manifest`)
+    }
+  } else if (!isStagedExecutable(stagedKicadOpenPoc)) {
+    throw new Error('native tools: the manifest advertises kicadOpenPoc but its executable is unusable')
   }
   if (!existsSync(join(directory, NATIVE_TOOLS_MANIFEST))) {
     throw new Error(`native tools: ${NATIVE_TOOLS_MANIFEST} was not written to ${directory}`)

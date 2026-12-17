@@ -28,6 +28,10 @@ export declare const GLTFPACK_VERSION: string
 export declare const GLTFPACK_ARCHIVE: string
 export declare const GLTFPACK_URL: string
 export declare const GLTFPACK_SHA256: string
+export declare const KICAD_OPEN_POC_VERSION: string
+export declare const KICAD_OPEN_POC_EXECUTABLE: string
+export declare const KICAD_OPEN_POC_URL: string
+export declare const KICAD_OPEN_POC_SHA256: string
 export declare const SEVENZIP_VERSION: string
 export declare const SEVENZIP_ARCHIVE: string
 export declare const SEVENZIP_URL: string
@@ -48,6 +52,8 @@ export declare const GLTFPACK_PIN: { readonly url: string, readonly sha256: stri
 export declare const SEVENZIP_PIN: { readonly url: string, readonly sha256: string }
 /** Pinned aria2 release: URL and digest with no substitute. */
 export declare const ARIA2_PIN: { readonly url: string, readonly sha256: string }
+/** Pinned kicad-open-poc release: URL and digest with no substitute. */
+export declare const KICAD_OPEN_POC_PIN: { readonly url: string, readonly sha256: string }
 
 export declare function nativeToolsDirectory(buildRoot: string): string
 export declare function nativeToolsTargetDirectory(buildRoot: string): string
@@ -55,6 +61,7 @@ export declare function nativeToolsCacheRoot(environment?: NodeJS.ProcessEnv, ho
 export declare function gltfpackArchivePath(cacheRoot: string): string
 export declare function sevenZipArchivePath(cacheRoot: string): string
 export declare function aria2ArchivePath(cacheRoot: string): string
+export declare function kicadOpenPocPath(cacheRoot: string): string
 export declare function fileDigest(path: string): string
 export declare function isPinnedArchive(path: string, sha256?: string): boolean
 export declare function resetDirectory(directory: string): string
@@ -95,6 +102,21 @@ export declare function ensureAria2Archive(options: {
   readonly warn: (message: string) => void
   readonly pin?: { readonly url: string, readonly sha256: string }
 }): Promise<string | undefined>
+
+export declare function ensureKicadOpenPoc(options: {
+  readonly cacheRoot: string
+  readonly download?: (url: string, destination: string) => Promise<void>
+  readonly warn: (message: string) => void
+  readonly pin?: { readonly url: string, readonly sha256: string }
+}): Promise<string | undefined>
+
+export declare function downloadKicadOpenPoc(url: string, destination: string): Promise<void>
+
+export declare function stageKicadOpenPoc(options: {
+  readonly executable: string
+  readonly destination: string
+  readonly sha256?: string
+}): boolean
 
 export declare function stageGltfpack(options: {
   readonly archive: string
@@ -138,4 +160,9 @@ export declare function stageNativeTools(options: {
     readonly warn: (message: string) => void
   }) => Promise<string | undefined>
   readonly stageAria2?: (options: { readonly archive: string, readonly destination: string }) => Promise<boolean>
+  readonly ensureKicadOpenPoc?: (options: {
+    readonly cacheRoot: string
+    readonly warn: (message: string) => void
+  }) => Promise<string | undefined>
+  readonly stageKicadOpenPoc?: (options: { readonly executable: string, readonly destination: string }) => boolean
 }): Promise<{ readonly directory: string, readonly manifest: NativeToolsManifest }>

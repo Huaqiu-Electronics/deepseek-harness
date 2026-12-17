@@ -22,7 +22,7 @@ import type { Context } from '@deepseek-ai/cordis'
 export const NATIVE_TOOLS_SERVICE = 'desktopNativeTools'
 
 /** Programs the desktop package may provide. */
-export type NativeToolName = 'xiaoqiu' | 'gltfpack' | '7za' | 'aria2'
+export type NativeToolName = 'xiaoqiu' | 'gltfpack' | '7za' | 'aria2' | 'kicadOpenPoc'
 
 /** One available program. */
 export interface NativeToolDescriptor {
@@ -139,6 +139,10 @@ export function createNativeToolRegistry(options: NativeToolsOptions): NativeToo
    * @returns the descriptor, or `undefined` when this build cannot provide it.
    */
   function lookup(name: NativeToolName): NativeToolDescriptor | undefined {
+    // kicad-open-poc is a Windows x64 PE helper. Non-Windows builds do not stage
+    // it, and an unsupported Windows architecture must fall back to KiCad's
+    // direct editor launch rather than trying to execute an x64 binary.
+    if (name === 'kicadOpenPoc' && (platform !== 'win32' || architecture !== 'x64')) return undefined
     const tool = usableTool(manifest?.tools[name])
     if (manifest === undefined || tool === undefined) return undefined
     const executablePath = join(directory, tool.executable)

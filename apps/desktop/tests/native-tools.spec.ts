@@ -11,11 +11,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  ARIA2_SHA256, ARIA2_URL, GLTFPACK_SHA256, GLTFPACK_URL, SEVENZIP_SHA256, SEVENZIP_URL,
-  aria2ArchivePath, ensureAria2Archive, ensureGltfpackArchive, ensureSevenZipArchive,
-  fileDigest, gltfpackArchivePath, isPinnedArchive, isStagedExecutable, nativeToolsCacheRoot,
-  nativeToolsTargetDirectory, resetDirectory, sevenZipArchivePath, stageAria2, stageGltfpack,
-  stageNativeTools, stageSevenZip, stageXiaoqiu, validateStagedNativeTools,
+  ARIA2_SHA256, ARIA2_URL, GLTFPACK_SHA256, GLTFPACK_URL, KICAD_OPEN_POC_EXECUTABLE, KICAD_OPEN_POC_SHA256,
+  KICAD_OPEN_POC_URL, KICAD_OPEN_POC_VERSION, SEVENZIP_SHA256, SEVENZIP_URL,
+  aria2ArchivePath, downloadKicadOpenPoc, ensureAria2Archive, ensureGltfpackArchive, ensureKicadOpenPoc,
+  ensureSevenZipArchive, fileDigest, gltfpackArchivePath, isPinnedArchive, isStagedExecutable, kicadOpenPocPath,
+  nativeToolsCacheRoot, nativeToolsTargetDirectory, resetDirectory, sevenZipArchivePath, stageAria2, stageGltfpack,
+  stageKicadOpenPoc, stageNativeTools, stageSevenZip, stageXiaoqiu, validateStagedNativeTools,
 } from '../scripts/native-tools.mjs'
 
 const roots: string[] = []
@@ -58,6 +59,12 @@ const STAND_IN_BYTES = Buffer.from('gltfpack-windows.zip stand-in')
 const STAND_IN_PIN = {
   url: GLTFPACK_URL,
   sha256: createHash('sha256').update(STAND_IN_BYTES).digest('hex'),
+}
+
+const KICAD_STAND_IN_BYTES = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(8192, 75)])
+const KICAD_STAND_IN_PIN = {
+  url: KICAD_OPEN_POC_URL,
+  sha256: createHash('sha256').update(KICAD_STAND_IN_BYTES).digest('hex'),
 }
 
 describe('staged layout', () => {
@@ -315,8 +322,98 @@ describe('aria2 cache and staging', () => {
   })
 })
 
+describe('kicad-open-poc cache and staging', () => {
+  it('pins the v0.2.0 Windows x64 release and names its cache entry', () => {
+    expect(KICAD_OPEN_POC_VERSION).toBe('0.2.0')
+    expect(KICAD_OPEN_POC_EXECUTABLE).toBe('kicad-open-poc.exe')
+    expect(KICAD_OPEN_POC_URL).toBe('https://github.com/Huaqiu-Electronics/kicad-open-poc/releases/download/0.2.0/kicad-open-poc.exe')
+    expect(KICAD_OPEN_POC_SHA256).toBe('7931f4fd7b75f134dcb93ca413e40e94fb06d49ce6e98a770735b6647e3202cf')
+    expect(kicadOpenPocPath(join('C:', 'cache')))
+      .toBe(join('C:', 'cache', 'native-tools', 'kicad-open-poc', 'v0.2.0', 'win32-x64', 'kicad-open-poc.exe'))
+  })
+
+  it('reuses a verified executable without downloading', async () => {
+    const cacheRoot = workspace('kicad-cache-reuse-')
+    const target = kicadOpenPocPath(cacheRoot)
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, KICAD_STAND_IN_BYTES)
+    const download = vi.fn(async () => {})
+    const warn = vi.fn()
+    expect(await ensureKicadOpenPoc({ cacheRoot, download, warn, pin: KICAD_STAND_IN_PIN })).toBe(target)
+    expect(download).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('replaces a corrupt cache entry with a freshly verified download', async () => {
+    const cacheRoot = workspace('kicad-cache-corrupt-')
+    const target = kicadOpenPocPath(cacheRoot)
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, 'truncated helper')
+    const download = vi.fn(async (_url: string, destination: string) => { writeFileSync(destination, KICAD_STAND_IN_BYTES) })
+    const warn = vi.fn()
+    expect(await ensureKicadOpenPoc({ cacheRoot, download, warn, pin: KICAD_STAND_IN_PIN })).toBe(target)
+    expect(download).toHaveBeenCalledOnce()
+    expect(download.mock.calls[0]![0]).toBe(KICAD_OPEN_POC_URL)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('failed SHA-256 verification'))
+    expect(fileDigest(target)).toBe(KICAD_STAND_IN_PIN.sha256)
+  })
+
+  it('refuses a download whose digest does not match the pinned executable', async () => {
+    const cacheRoot = workspace('kicad-cache-mismatch-')
+    const target = kicadOpenPocPath(cacheRoot)
+    const download = vi.fn(async (_url: string, destination: string) => { writeFileSync(destination, 'unexpected bytes') })
+    const warn = vi.fn()
+    expect(await ensureKicadOpenPoc({ cacheRoot, download, warn, pin: KICAD_STAND_IN_PIN })).toBeUndefined()
+    expect(download).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('SHA-256'))
+    expect(() => statSync(target)).toThrow()
+  })
+
+  it('reports an unreachable download as unavailable instead of throwing', async () => {
+    const cacheRoot = workspace('kicad-cache-offline-')
+    const warn = vi.fn()
+    expect(await ensureKicadOpenPoc({
+      cacheRoot,
+      download: async () => { throw new Error('getaddrinfo ENOTFOUND github.com') },
+      warn,
+    })).toBeUndefined()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('kicad-open-poc is unavailable'))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('getaddrinfo ENOTFOUND'))
+  })
+
+  it('can seed the cache from a local build via the pinned digest', async () => {
+    const cacheRoot = workspace('kicad-cache-local-')
+    const source = join(workspace('kicad-local-build-'), 'kicad-open-poc.exe')
+    writeFileSync(source, KICAD_STAND_IN_BYTES)
+    vi.stubEnv('DSH_DESKTOP_KICAD_OPEN_POC_SOURCE', source)
+    try {
+      const target = kicadOpenPocPath(cacheRoot)
+      const destination = join(workspace('kicad-download-'), 'downloaded.exe')
+      await downloadKicadOpenPoc(KICAD_OPEN_POC_URL, destination)
+      expect(fileDigest(destination)).toBe(KICAD_STAND_IN_PIN.sha256)
+      expect(await ensureKicadOpenPoc({ cacheRoot, warn: vi.fn(), pin: KICAD_STAND_IN_PIN })).toBe(target)
+      expect(fileDigest(target)).toBe(KICAD_STAND_IN_PIN.sha256)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('stages only a digest-verified executable', () => {
+    const source = join(workspace('kicad-stage-source-'), 'kicad-open-poc.exe')
+    writeFileSync(source, KICAD_STAND_IN_BYTES)
+    const destination = resetDirectory(workspace('kicad-stage-destination-'))
+    expect(stageKicadOpenPoc({ executable: source, destination, sha256: KICAD_STAND_IN_PIN.sha256 })).toBe(true)
+    expect(isStagedExecutable(join(destination, 'kicad-open-poc.exe'))).toBe(true)
+    expect(fileDigest(join(destination, 'kicad-open-poc.exe'))).toBe(KICAD_STAND_IN_PIN.sha256)
+
+    const rejected = resetDirectory(workspace('kicad-stage-rejected-'))
+    expect(stageKicadOpenPoc({ executable: source, destination: rejected, sha256: '0'.repeat(64) })).toBe(false)
+    expect(() => statSync(join(rejected, 'kicad-open-poc.exe'))).toThrow()
+  })
+})
+
 describe('staging the whole payload', () => {
-  it('stages Xiaoqiu, 7za, aria2 and gltfpack with a manifest that describes all four', async () => {
+  it('stages Xiaoqiu, 7za, aria2, gltfpack and kicad-open-poc with a manifest that describes all five', async () => {
     const buildRoot = workspace('payload-')
     const { directory, manifest } = await stageNativeTools({
       buildRoot,
@@ -335,6 +432,11 @@ describe('staging the whole payload', () => {
       ensureAria2: async () => join(workspace('payload-aria2-'), 'aria2-1.37.0-win-64bit-build1.zip'),
       stageAria2: async ({ destination }) => {
         writeFileSync(join(destination, 'aria2c.exe'), fakeExecutable('aria2'))
+        return true
+      },
+      ensureKicadOpenPoc: async () => join(workspace('payload-kicad-'), 'kicad-open-poc.exe'),
+      stageKicadOpenPoc: ({ destination }) => {
+        writeFileSync(join(destination, 'kicad-open-poc.exe'), fakeExecutable('kicad'))
         return true
       },
     })
@@ -361,12 +463,20 @@ describe('staging the whole payload', () => {
       source: GLTFPACK_URL,
       sha256: GLTFPACK_SHA256,
     })
+    expect(manifest.tools.kicadOpenPoc).toEqual({
+      available: true,
+      executable: 'kicad-open-poc.exe',
+      version: '0.2.0',
+      source: KICAD_OPEN_POC_URL,
+      sha256: KICAD_OPEN_POC_SHA256,
+    })
     const written = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8')) as typeof manifest
     expect(written).toEqual(manifest)
     expect(isStagedExecutable(join(directory, 'Xiaoqiu.exe'))).toBe(true)
     expect(isStagedExecutable(join(directory, '7za.exe'))).toBe(true)
     expect(isStagedExecutable(join(directory, 'aria2c.exe'))).toBe(true)
     expect(isStagedExecutable(join(directory, 'gltfpack.exe'))).toBe(true)
+    expect(isStagedExecutable(join(directory, 'kicad-open-poc.exe'))).toBe(true)
   })
 
   it('omits gltfpack from the manifest and the directory when it cannot be acquired', async () => {
@@ -391,11 +501,46 @@ describe('staging the whole payload', () => {
         writeFileSync(join(destination, 'aria2c.exe'), fakeExecutable('aria2'))
         return true
       },
+      ensureKicadOpenPoc: async () => undefined,
     })
     expect(manifest.tools.gltfpack).toBeUndefined()
     expect(() => statSync(join(directory, 'gltfpack.exe'))).toThrow()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('gltfpack is unavailable'))
     expect(isStagedExecutable(join(directory, 'Xiaoqiu.exe'))).toBe(true)
+  })
+
+  it('omits kicad-open-poc from the manifest and directory when it cannot be acquired', async () => {
+    const buildRoot = workspace('payload-kicad-optional-')
+    const previous = resetDirectory(nativeToolsTargetDirectory(buildRoot))
+    writeFileSync(join(previous, 'kicad-open-poc.exe'), fakeExecutable('stale'))
+    const warn = vi.fn()
+    const { directory, manifest } = await stageNativeTools({
+      buildRoot,
+      xiaoqiuSource: xiaoqiuSource(),
+      cacheRoot: workspace('payload-kicad-cache-'),
+      warn,
+      ensureArchive: async () => undefined,
+      ensureSevenZip: async () => join(workspace('payload-7z-k-'), '7z2606-extra.7z'),
+      stageSevenZip: async ({ destination }) => {
+        writeFileSync(join(destination, '7za.exe'), fakeExecutable('7za'))
+        return true
+      },
+      ensureAria2: async () => join(workspace('payload-aria2-k-'), 'aria2-1.37.0-win-64bit-build1.zip'),
+      stageAria2: async ({ destination }) => {
+        writeFileSync(join(destination, 'aria2c.exe'), fakeExecutable('aria2'))
+        return true
+      },
+      ensureKicadOpenPoc: async ({ warn: report }) => {
+        report('native tools: kicad-open-poc is unavailable (offline)')
+        return undefined
+      },
+    })
+    expect(manifest.tools.kicadOpenPoc).toBeUndefined()
+    expect(() => statSync(join(directory, 'kicad-open-poc.exe'))).toThrow()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('kicad-open-poc is unavailable'))
+    expect(isStagedExecutable(join(directory, 'Xiaoqiu.exe'))).toBe(true)
+    expect(isStagedExecutable(join(directory, '7za.exe'))).toBe(true)
+    expect(isStagedExecutable(join(directory, 'aria2c.exe'))).toBe(true)
   })
 
   it('omits gltfpack when the archive carries no executable', async () => {
@@ -418,6 +563,7 @@ describe('staging the whole payload', () => {
         writeFileSync(join(destination, 'aria2c.exe'), fakeExecutable('aria2'))
         return true
       },
+      ensureKicadOpenPoc: async () => undefined,
     })
     expect(manifest.tools.gltfpack).toBeUndefined()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('contained no usable executable'))
@@ -518,5 +664,42 @@ describe('payload validation', () => {
     writeFileSync(join(directory, 'gltfpack.exe'), fakeExecutable('gltfpack'))
     writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest))
     expect(() => { validateStagedNativeTools(directory, manifest) }).toThrow(/not in the manifest/u)
+  })
+
+  it('validates kicad-open-poc only when the manifest advertises it', () => {
+    const directory = resetDirectory(workspace('validate-kicad-'))
+    writeFileSync(join(directory, 'Xiaoqiu.exe'), fakeExecutable())
+    writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
+    writeFileSync(join(directory, 'aria2c.exe'), fakeExecutable('aria2'))
+    writeFileSync(join(directory, 'manifest.json'), '{}')
+    const withKicad = {
+      ...manifest,
+      tools: {
+        ...manifest.tools,
+        kicadOpenPoc: { available: true as const, executable: 'kicad-open-poc.exe', version: '0.2.0' },
+      },
+    }
+    expect(() => { validateStagedNativeTools(directory, withKicad) })
+      .toThrow(/advertises kicadOpenPoc but its executable is unusable/u)
+    writeFileSync(join(directory, 'kicad-open-poc.exe'), fakeExecutable('kicad'))
+    expect(() => { validateStagedNativeTools(directory, manifest) })
+      .toThrow(/kicad-open-poc\.exe is staged but not in the manifest/u)
+    expect(() => { validateStagedNativeTools(directory, withKicad) }).not.toThrow()
+  })
+})
+
+describe('non-Windows packaging targets', () => {
+  it('skips native-tool staging and downloads for macOS targets', async () => {
+    const { prepareNativeToolsForTarget } = await import('../scripts/prepare-native-tools.ts')
+    const messages: string[] = []
+    const cacheRoot = workspace('non-windows-cache-')
+    const environment = { ...process.env, DSH_DESKTOP_NATIVE_TOOLS_CACHE_DIR: cacheRoot }
+    expect(await prepareNativeToolsForTarget('mac-arm64', environment, (message) => { messages.push(message) })).toBeUndefined()
+    expect(await prepareNativeToolsForTarget('mac-x64', environment, (message) => { messages.push(message) })).toBeUndefined()
+    expect(messages).toEqual([
+      'desktop native tools: mac-arm64 has no native tools; nothing to stage',
+      'desktop native tools: mac-x64 has no native tools; nothing to stage',
+    ])
+    expect(readdirSync(cacheRoot)).toEqual([])
   })
 })

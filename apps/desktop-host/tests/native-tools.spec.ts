@@ -21,7 +21,7 @@ afterEach(() => {
 })
 
 /** A `resources` directory with one staged platform tree. */
-function fixture(manifest: unknown, files: readonly string[] = ['Xiaoqiu.exe', '7za.exe', 'gltfpack.exe']): string {
+function fixture(manifest: unknown, files: readonly string[] = ['Xiaoqiu.exe', '7za.exe', 'gltfpack.exe', 'kicad-open-poc.exe']): string {
   const resourcesPath = mkdtempSync(join(tmpdir(), 'desktop-native-tools-'))
   roots.push(resourcesPath)
   const directory = nativeToolsDirectory(resourcesPath, 'win32', 'x64')
@@ -39,6 +39,7 @@ const full = {
     xiaoqiu: { available: true, executable: 'Xiaoqiu.exe', version: '0.7.29' },
     '7za': { available: true, executable: '7za.exe', version: '26.06' },
     gltfpack: { available: true, executable: 'gltfpack.exe', version: '1.3' },
+    kicadOpenPoc: { available: true, executable: 'kicad-open-poc.exe', version: '0.2.0' },
   },
 }
 
@@ -88,6 +89,33 @@ describe('native tool registry', () => {
     const resourcesPath = fixture(full)
     const registry = createNativeToolRegistry({ resourcesPath, platform: 'win32', architecture: 'arm64' })
     expect(await registry.resolve('xiaoqiu')).toBeUndefined()
+    expect(await registry.resolve('kicadOpenPoc')).toBeUndefined()
+  })
+
+  it('resolves kicadOpenPoc only on Windows x64', async () => {
+    const resourcesPath = fixture(full)
+    const windows = createNativeToolRegistry({ resourcesPath, platform: 'win32', architecture: 'x64' })
+    expect(await windows.resolve('kicadOpenPoc')).toEqual({
+      name: 'kicadOpenPoc',
+      executablePath: join(nativeToolsDirectory(resourcesPath, 'win32', 'x64'), 'kicad-open-poc.exe'),
+      version: '0.2.0',
+      platform: 'win32',
+      architecture: 'x64',
+    })
+    for (const platform of ['darwin', 'linux']) {
+      const registry = createNativeToolRegistry({ resourcesPath, platform, architecture: 'x64' })
+      expect(await registry.resolve('kicadOpenPoc')).toBeUndefined()
+    }
+  })
+
+  it('omits kicadOpenPoc when the manifest does not declare it', async () => {
+    const resourcesPath = fixture({
+      platform: 'win32',
+      architecture: 'x64',
+      tools: { xiaoqiu: full.tools.xiaoqiu },
+    }, ['Xiaoqiu.exe', 'kicad-open-poc.exe'])
+    const registry = createNativeToolRegistry({ resourcesPath, platform: 'win32', architecture: 'x64' })
+    expect(await registry.resolve('kicadOpenPoc')).toBeUndefined()
   })
 
   it('refuses an entry marked unavailable', async () => {

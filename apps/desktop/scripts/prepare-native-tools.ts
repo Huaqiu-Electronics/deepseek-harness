@@ -10,6 +10,10 @@
  * names the checkout; without it, the workspace layout (`../dsh-pcb-eda/packages/dsh-xiaoqiu`)
  * is used when it is present, and a missing checkout fails the build instead of
  * shipping a desktop without its companion window.
+ *
+ * kicad-open-poc is the optional pinned helper that opens a KiCad project in its
+ * Project Manager and then the requested editor. Without it the plugin keeps the
+ * existing direct editor launch.
  */
 
 import { existsSync } from 'node:fs'
@@ -26,7 +30,7 @@ const REPOSITORY_ROOT = resolve(APP_ROOT, '..', '..')
  * @returns absolute package directory.
  * @throws when no checkout has the package's build script.
  */
-function resolveXiaoqiuSource(environment: NodeJS.ProcessEnv): string {
+export function resolveXiaoqiuSource(environment: NodeJS.ProcessEnv): string {
   const configured = environment.DSH_DESKTOP_XIAOQIU_SOURCE
   if (configured !== undefined && configured.trim() !== '') {
     const directory = resolve(configured)
@@ -41,25 +45,46 @@ function resolveXiaoqiuSource(environment: NodeJS.ProcessEnv): string {
     + `Set DSH_DESKTOP_XIAOQIU_SOURCE to packages/dsh-xiaoqiu (looked in ${sibling}).`)
 }
 
-async function main() {
-  const target = resolveDesktopBuildTarget()
+/**
+ * Stage native tools when the selected Desktop target is Windows x64.
+ *
+ * Non-Windows targets return without resolving Xiaoqiu, touching the cache, or
+ * downloading anything — their installers do not carry `resources/native-tools`.
+ * @param target - Desktop build target (`win-x64`, `mac-arm64`, `mac-x64`).
+ * @param environment - Packaging environment.
+ * @param log - Progress sink.
+ * @returns staged directory and manifest, or `undefined` for a non-Windows target.
+ */
+export async function prepareNativeToolsForTarget(
+  target: string,
+  environment: NodeJS.ProcessEnv = process.env,
+  log: (message: string) => void = console.log,
+): Promise<{ readonly directory: string; readonly manifest: unknown } | undefined> {
   if (target !== 'win-x64') {
-    console.log(`desktop native tools: ${target} has no native tools; nothing to stage`)
-    return
+    log(`desktop native tools: ${target} has no native tools; nothing to stage`)
+    return undefined
   }
   const paths = desktopTargetBuildPaths(target)
   const { directory, manifest } = await stageNativeTools({
     buildRoot: paths.root,
-    xiaoqiuSource: resolveXiaoqiuSource(process.env),
-    cacheRoot: nativeToolsCacheRoot(process.env),
+    xiaoqiuSource: resolveXiaoqiuSource(environment),
+    cacheRoot: nativeToolsCacheRoot(environment),
   })
   const tools = Object.entries(manifest.tools as Record<string, { version: string }>)
     .map(([name, tool]) => `${name} ${tool.version}`)
     .join(', ')
-  console.log(`desktop native tools: staged ${directory} (${tools})`)
+  log(`desktop native tools: staged ${directory} (${tools})`)
   if ((manifest.tools as Record<string, unknown>).gltfpack === undefined) {
-    console.log('desktop native tools: gltfpack omitted; the PCB preview keeps using the KiCad CLI GLB')
+    log('desktop native tools: gltfpack omitted; the PCB preview keeps using the KiCad CLI GLB')
   }
+  if ((manifest.tools as Record<string, unknown>).kicadOpenPoc === undefined) {
+    log('desktop native tools: kicad-open-poc omitted; KiCad open falls back to the direct editor launch')
+  }
+  return { directory, manifest }
 }
 
-await main()
+async function main(): Promise<void> {
+  await prepareNativeToolsForTarget(resolveDesktopBuildTarget(), process.env)
+}
+
+if (import.meta.main) await main()
