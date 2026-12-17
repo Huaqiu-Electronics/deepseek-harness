@@ -38,13 +38,28 @@ describe('browserTabHandoff', () => {
     expect(browserTabHandoff('https://smt.hqchip.com/bom/index')).toBe('https://smt.hqchip.com/bom/index')
   })
 
+  it('claims the HQPCB PCB and PCBA order pages from their first step', () => {
+    for (const value of [
+      'https://www.hqpcb.com/mycenter/orders/pcb',
+      'https://www.hqpcb.com/mycenter/orders/pcb/quote?type=PCB&id=1&token=t',
+      'https://www.hqpcb.com/mycenter/orders/smt',
+      'https://www.hqpcb.com/mycenter/orders/smt/quote?id=1&token=t',
+    ]) {
+      expect(browserTabHandoff(value)).toBe(value)
+    }
+  })
+
   it('leaves every destination the pane can frame alone', () => {
     for (const value of [
-      'https://www.hqpcb.com/mycenter/orders/smt/quote?id=1&token=t',
+      'https://www.hqpcb.com/quote?type=PCB&id=1',
+      'https://www.hqpcb.com/mycenter/order/pcb/list',
+      'https://www.hqpcb.com/mycenter/orders',
       'https://smt.hqchip.com/other/page',
       'https://example.com/bom/index',
       'http://smt.hqchip.com/bom/index',
+      'http://www.hqpcb.com/mycenter/orders/pcb',
       'https://smt.hqchip.com.evil.example/bom/index',
+      'https://www.hqpcb.com.evil.example/mycenter/orders/smt',
       'not a url',
       'file:///C:/windows/win.ini',
     ]) {
@@ -55,15 +70,21 @@ describe('browserTabHandoff', () => {
   it('refuses a destination carrying credentials', () => {
     // A routed URL is opened as a Browser tab; userinfo must not survive the trip.
     expect(browserTabHandoff('https://user:pass@smt.hqchip.com/bom/index')).toBeUndefined()
+    expect(browserTabHandoff('https://user:pass@www.hqpcb.com/mycenter/orders/pcb')).toBeUndefined()
   })
 
   it('matches on host and path, not on a suffix of either', () => {
-    expect(BROWSER_TAB_HANDOFF_RULES).toEqual([{ host: 'smt.hqchip.com', pathPrefix: '/bom/' }])
+    expect(BROWSER_TAB_HANDOFF_RULES).toEqual([
+      { host: 'www.hqpcb.com', pathPrefix: '/mycenter/orders/pcb' },
+      { host: 'www.hqpcb.com', pathPrefix: '/mycenter/orders/smt' },
+      { host: 'smt.hqchip.com', pathPrefix: '/bom/' },
+    ])
     // `/bom/` prefix: `/bom` and `/bomx` are different routes.
     expect(browserTabHandoff('https://smt.hqchip.com/bom')).toBeUndefined()
     expect(browserTabHandoff('https://smt.hqchip.com/bomx/index')).toBeUndefined()
     // Case does not decide routing.
     expect(browserTabHandoff('https://SMT.HQCHIP.COM/BOM/index?x=1')).toBe('https://smt.hqchip.com/BOM/index?x=1')
+    expect(browserTabHandoff('https://WWW.HQPCB.COM/MYCENTER/ORDERS/SMT?id=1')).toBe('https://www.hqpcb.com/MYCENTER/ORDERS/SMT?id=1')
   })
 })
 

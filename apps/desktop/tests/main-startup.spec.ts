@@ -182,6 +182,7 @@ const harness = await vi.hoisted(async () => {
   // exposed so each case can start from the default paths again.
   const pathOverrides = new Map<string, string>()
   const app = Object.assign(new EventEmitter(), {
+    commandLine: { appendSwitch: vi.fn<(name: string, value?: string) => void>() },
     pathOverrides,
     isPackaged: true,
     name: 'Desktop test',
@@ -1535,6 +1536,12 @@ describe('desktop main startup', () => {
     expect(openWindow({ url: source })).toEqual({ action: 'deny' })
     expect(harness.openExternal).toHaveBeenCalledWith(source)
     harness.openExternal.mockClear()
+    window.webContents.send.mockClear()
+    const orderUrl = 'https://www.hqpcb.com/mycenter/orders/pcb/quote?type=PCB&id=1&token=t'
+    expect(openWindow({ url: orderUrl })).toEqual({ action: 'deny' })
+    expect(window.webContents.send).toHaveBeenCalledExactlyOnceWith(DESKTOP_IPC.browserTabRequested, { url: orderUrl })
+    expect(harness.openExternal).not.toHaveBeenCalled()
+    window.webContents.send.mockClear()
     const external = { preventDefault: vi.fn() }
     window.webContents.emit('will-navigate', external, 'https://example.com/document')
     expect(external.preventDefault).toHaveBeenCalledOnce()
@@ -1546,29 +1553,36 @@ describe('desktop main startup', () => {
     expect(harness.openExternal).not.toHaveBeenCalled()
   })
 
-  it('finishes a framed order step in the system browser instead of a blank pane', async () => {
+  it('opens framed order steps in the embedded Browser tab instead of the system browser', async () => {
     await readyForUpdate()
     const window = harness.windows[0]!
-    // The step `smt.hqchip.com` refuses to be framed by us, reached from inside the
-    // embedded order page: it must leave the app, or the pane stays white.
+    const requested = () => window.webContents.send.mock.calls
+      .filter(([channel]) => channel === DESKTOP_IPC.browserTabRequested)
+      .map(([, payload]) => (payload as { url: string }).url)
+    // The order flow's first step (HQPCB PCB/PCBA) and its SMT portal step all
+    // belong in the embedded Browser tab, never in an iframe or the OS browser.
     const destination = 'https://smt.hqchip.com/bom/index?bomId=1312480975703244846&id=1312480975715827811&type=6&from=2&token=ec4e520a-b35e-5467-928b-ea8530e502dd-6b0da69e'
     const step = { preventDefault: vi.fn(), isMainFrame: false, url: destination }
     window.webContents.emit('will-frame-navigate', step)
     expect(step.preventDefault).toHaveBeenCalledOnce()
-    expect(harness.openExternal).toHaveBeenCalledExactlyOnceWith(destination)
-    harness.openExternal.mockClear()
+    expect(requested()).toEqual([destination])
+    expect(harness.openExternal).not.toHaveBeenCalled()
+    window.webContents.send.mockClear()
     const redirected = { preventDefault: vi.fn(), isMainFrame: false, url: destination }
     window.webContents.emit('will-redirect', redirected)
     expect(redirected.preventDefault).toHaveBeenCalledOnce()
-    expect(harness.openExternal).toHaveBeenCalledExactlyOnceWith(destination)
-    harness.openExternal.mockClear()
-    // The framed order page itself keeps rendering, and the application's own
-    // main frame is left alone: it already finishes its own navigations.
-    const orderPage = { preventDefault: vi.fn(), isMainFrame: false, url: 'https://www.hqpcb.com/mycenter/orders/smt/quote?id=1312481190283841542&source=bom' }
+    expect(requested()).toEqual([destination])
+    expect(harness.openExternal).not.toHaveBeenCalled()
+    window.webContents.send.mockClear()
+    const orderPageUrl = 'https://www.hqpcb.com/mycenter/orders/smt/quote?id=1312481190283841542&source=bom'
+    const orderPage = { preventDefault: vi.fn(), isMainFrame: false, url: orderPageUrl }
     window.webContents.emit('will-frame-navigate', orderPage)
+    expect(orderPage.preventDefault).toHaveBeenCalledOnce()
+    expect(requested()).toEqual([orderPageUrl])
+    expect(harness.openExternal).not.toHaveBeenCalled()
+    // The application's own main frame is left alone: it finishes its own navigations.
     const topLevel = { preventDefault: vi.fn(), isMainFrame: true, url: destination }
     window.webContents.emit('will-frame-navigate', topLevel)
-    expect(orderPage.preventDefault).not.toHaveBeenCalled()
     expect(topLevel.preventDefault).not.toHaveBeenCalled()
     expect(harness.openExternal).not.toHaveBeenCalled()
   })

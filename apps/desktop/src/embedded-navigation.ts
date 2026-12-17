@@ -4,12 +4,12 @@
  *
  * DSH embeds third-party pages two ways: a `<webview>` guest (the sidebar Browser
  * tab, owned by `browser-guests.ts`) and a plain `<iframe>` inside the application
- * document (the Huaqiu order tab, contributed by the hardware UI plugin). The
- * Huaqiu order flow steps from the embedded HQPCB order page to the SMT quotation
- * portal (`smt.hqchip.com`), whose `Content-Security-Policy: frame-ancestors`
- * refuses the application document as an ancestor. A plain iframe would stay
- * blank; the same URL opens normally in a Browser tab because the `<webview>`
- * guest is not constrained by that iframe ancestor policy.
+ * document. The Huaqiu order flow starts on the HQPCB PCB and PCBA order forms
+ * (`www.hqpcb.com/mycenter/orders/{pcb,smt}`) and continues to the SMT quotation
+ * portal (`smt.hqchip.com/bom/`). Those pages belong in the Browser tab from the
+ * first step: the order flow then stays in one guest, the user keeps the same
+ * Browser chrome and customization throughout, and the SMT portal's
+ * `frame-ancestors` policy never turns an embedded pane blank.
  *
  * The shell intercepts exactly those destinations: it cancels the iframe
  * navigation and asks the renderer to open the URL in a new Browser tab. Nothing
@@ -33,13 +33,15 @@ export interface BrowserTabHandoffRule {
 /**
  * The destinations that must finish in the embedded Browser tab.
  *
- * `smt.hqchip.com` sends `frame-ancestors bbs.elecfans.com www.elecfans.com
- * www.hqchip.com tongji.baidu.com www.hqpcb.com smt.hqchip.com scm.huaqiu.com`
- * for its BOM portal, so an embedded `<iframe>` cannot draw its `/bom/` pages.
- * A row is added only for a destination observed to be refused this way —
- * guessing would push pages out of the pane that still render fine in it.
+ * The two HQPCB order forms are the entry points of the Huaqiu order flow and
+ * open in the Browser tab immediately, so `Next` continues in that same tab
+ * instead of migrating out of an iframe mid-flow. `smt.hqchip.com` is kept as
+ * well: its BOM portal sends `frame-ancestors` refusing the application
+ * document, so any iframe or popup that still reaches it must leave the pane.
  */
 export const BROWSER_TAB_HANDOFF_RULES: readonly BrowserTabHandoffRule[] = Object.freeze([
+  { host: 'www.hqpcb.com', pathPrefix: '/mycenter/orders/pcb' },
+  { host: 'www.hqpcb.com', pathPrefix: '/mycenter/orders/smt' },
   { host: 'smt.hqchip.com', pathPrefix: '/bom/' },
 ])
 
