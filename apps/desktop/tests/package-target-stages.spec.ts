@@ -148,6 +148,20 @@ it.each([undefined, '2'])('uses bounded Windows packing while retaining signing 
   expect(stages.at(-1)).toBe('exec tsx scripts/smoke-packaged-runtime.ts')
 })
 
+it('builds the Win32 host addon after native tools and before electron-builder', async () => {
+  const { run, stages } = supervisor()
+  await packageTarget(parseDesktopPackageInvocation(['win-x64'], 'win32', 'x64'), environment, run)
+  expect(stages).toContain('run build:win32-host')
+  expect(stages.indexOf('run build:win32-host')).toBeGreaterThan(stages.indexOf('run prepare:native-tools'))
+  expect(stages.indexOf('run build:win32-host')).toBeLessThan(stages.findIndex(stage => stage.startsWith('exec electron-builder')))
+})
+
+it('does not build the Windows-only host addon for macOS packaging', async () => {
+  const { run, stages } = supervisor()
+  await packageTarget(parseDesktopPackageInvocation(['mac-arm64'], 'darwin', 'arm64'), environment, run)
+  expect(stages.some(stage => stage.startsWith('run build:win32-host'))).toBe(false)
+})
+
 it('requires one signing preflight before building, then records only the complete release', async () => {
   const { run, stages } = supervisor()
   await packageTarget(parseDesktopPackageInvocation(['win-x64'], 'win32', 'x64'), environment, run)
