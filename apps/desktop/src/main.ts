@@ -301,7 +301,8 @@ function platformLoginUrl(authorizeUrl: string): string {
  * launches the app with `DSH_DESKTOP_DFM_UI=1` in its environment.
  */
 const DFM_UI_ARGUMENT = '--dsh-dfm-ui=1'
-const dfmUiEnabled = process.platform === 'win32' && process.env.DSH_DESKTOP_DFM_UI === '1'
+// const dfmUiEnabled = process.platform === 'win32' && process.env.DSH_DESKTOP_DFM_UI === '1'
+const dfmUiEnabled = process.platform === 'win32'
 
 function createWindow(preload: string, show = false, primary = false, subframePreload = false): BrowserWindow {
   const window = new BrowserWindow({
