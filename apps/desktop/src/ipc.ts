@@ -152,7 +152,7 @@ export interface DesktopDfmResult {
 export interface DesktopDfmBridge {
   /** Whether this desktop host can embed native windows (Windows with the native addon). */
   readonly supported: boolean
-  start(options: { executable: string; gerberPath: string; bounds: DesktopDfmBounds }): Promise<DesktopDfmResult>
+  start(options: { gerberPath: string; bounds: DesktopDfmBounds }): Promise<DesktopDfmResult>
   openGerber(path: string): Promise<DesktopDfmResult>
   setBounds(bounds: DesktopDfmBounds): void
   setVisible(visible: boolean): void

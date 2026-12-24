@@ -6,17 +6,17 @@
  * refuse, omit — and what the staged directory provably contains afterwards.
  */
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  ARIA2_SHA256, ARIA2_URL, GLTFPACK_SHA256, GLTFPACK_URL, KICAD_OPEN_POC_EXECUTABLE, KICAD_OPEN_POC_SHA256,
-  KICAD_OPEN_POC_URL, KICAD_OPEN_POC_VERSION, SEVENZIP_SHA256, SEVENZIP_URL,
-  aria2ArchivePath, downloadKicadOpenPoc, ensureAria2Archive, ensureGltfpackArchive, ensureKicadOpenPoc,
-  ensureSevenZipArchive, fileDigest, gltfpackArchivePath, isPinnedArchive, isStagedExecutable, kicadOpenPocPath,
+  ARIA2_SHA256, ARIA2_URL, GLTFPACK_SHA256, GLTFPACK_URL, HQDFM_EXECUTABLE, HQDFM_SHA256, HQDFM_URL, HQDFM_VERSION,
+  KICAD_OPEN_POC_EXECUTABLE, KICAD_OPEN_POC_SHA256, KICAD_OPEN_POC_URL, KICAD_OPEN_POC_VERSION, SEVENZIP_SHA256, SEVENZIP_URL,
+  aria2ArchivePath, downloadKicadOpenPoc, ensureAria2Archive, ensureGltfpackArchive, ensureHqdfmArchive, ensureKicadOpenPoc,
+  ensureSevenZipArchive, fileDigest, gltfpackArchivePath, hqdfmArchivePath, isPinnedArchive, isStagedExecutable, kicadOpenPocPath,
   nativeToolsCacheRoot, nativeToolsTargetDirectory, resetDirectory, sevenZipArchivePath, stageAria2, stageGltfpack,
-  stageKicadOpenPoc, stageNativeTools, stageSevenZip, stageXiaoqiu, validateStagedNativeTools,
+  stageHqdfm, stageKicadOpenPoc, stageNativeTools, stageSevenZip, stageXiaoqiu, validateStagedNativeTools,
 } from '../scripts/native-tools.mjs'
 
 const roots: string[] = []
@@ -412,13 +412,179 @@ describe('kicad-open-poc cache and staging', () => {
   })
 })
 
+const HQDFM_STAND_IN_BYTES = Buffer.from('HQDFM.zip stand-in')
+const HQDFM_STAND_IN_PIN = {
+  url: HQDFM_URL,
+  sha256: createHash('sha256').update(HQDFM_STAND_IN_BYTES).digest('hex'),
+}
+
+/** Write a complete fake Qt application directory. */
+function writeFakeHqdfm(directory: string): void {
+  mkdirSync(join(directory, 'platforms'), { recursive: true })
+  mkdirSync(join(directory, 'imageformats'), { recursive: true })
+  writeFileSync(join(directory, 'HQDFM-Lite.exe'), fakeExecutable('hqdfm'))
+  for (const name of ['Qt5Core.dll', 'Qt5Gui.dll', 'Qt5Widgets.dll']) {
+    writeFileSync(join(directory, name), fakeExecutable(name))
+  }
+  writeFileSync(join(directory, 'platforms', 'qwindows.dll'), fakeExecutable('qwindows'))
+  writeFileSync(join(directory, 'imageformats', 'qjpeg.dll'), fakeExecutable('qjpeg'))
+  writeFileSync(join(directory, 'app.dat'), 'hqdfm-data')
+}
+
+/** Injected hooks so `stageNativeTools` payload tests never touch the real HQDFM download. */
+const mockHqdfmHooks = {
+  ensureHqdfm: async () => '/cache/HQDFM.zip',
+  stageHqdfm: async ({ destination }: { destination: string }) => {
+    writeFakeHqdfm(join(destination, 'hqdfm'))
+    return true
+  },
+}
+
+describe('HQDFM staging and acquisition', () => {
+  it('pins version 0.0.1, its release URL, SHA-256 and cache path', () => {
+    expect(HQDFM_VERSION).toBe('0.0.1')
+    expect(HQDFM_URL).toBe('https://github.com/Huaqiu-Electronics/HQDFM/releases/download/0.0.1/HQDFM.zip')
+    expect(HQDFM_SHA256).toBe('0772c215c6612b9b9520af24514f1928cc655cda59450e18cb36266705fa749a')
+    expect(hqdfmArchivePath('/cache')).toBe(join('/cache', 'native-tools', 'hqdfm', 'v0.0.1', 'win32-x64', 'HQDFM.zip'))
+  })
+
+  it('reuses only a SHA-verified cached archive and replaces an invalid one', async () => {
+    const cacheRoot = workspace('hqdfm-cache-')
+    const target = hqdfmArchivePath(cacheRoot)
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, 'corrupt cache')
+    const good = join(workspace('hqdfm-src-'), 'HQDFM.zip')
+    writeFileSync(good, HQDFM_STAND_IN_BYTES)
+    let downloads = 0
+    const downloaded = await ensureHqdfmArchive({
+      cacheRoot,
+      warn: () => {},
+      environment: {},
+      pin: HQDFM_STAND_IN_PIN,
+      download: async (_url, destination) => { downloads += 1; writeFileSync(destination, HQDFM_STAND_IN_BYTES) },
+    })
+    expect(downloaded).toBe(target)
+    expect(downloads).toBe(1)
+    expect(fileDigest(target)).toBe(HQDFM_STAND_IN_PIN.sha256)
+
+    await ensureHqdfmArchive({
+      cacheRoot,
+      warn: () => {},
+      environment: {},
+      pin: HQDFM_STAND_IN_PIN,
+      download: async () => { downloads += 1; throw new Error('must not download on cache hit') },
+    })
+    expect(downloads).toBe(1)
+    expect(existsSync(join(target, '..'))).toBe(true)
+  })
+
+  it('accepts a verified local archive override and rejects bad overrides loudly', async () => {
+    const cacheRoot = workspace('hqdfm-local-cache-')
+    const local = join(workspace('hqdfm-local-'), 'HQDFM.zip')
+    writeFileSync(local, HQDFM_STAND_IN_BYTES)
+    const result = await ensureHqdfmArchive({
+      cacheRoot,
+      warn: () => {},
+      environment: { DSH_DESKTOP_HQDFM_ARCHIVE_SOURCE: local },
+      pin: HQDFM_STAND_IN_PIN,
+      download: async () => { throw new Error('network must not be used for local override') },
+    })
+    expect(result).toBe(hqdfmArchivePath(cacheRoot))
+    expect(fileDigest(result!)).toBe(HQDFM_STAND_IN_PIN.sha256)
+
+    const badLocal = join(workspace('hqdfm-bad-local-'), 'HQDFM.zip')
+    writeFileSync(badLocal, Buffer.from('tampered local archive'))
+    await expect(ensureHqdfmArchive({
+      cacheRoot: workspace('hqdfm-bad-cache-'),
+      warn: () => {},
+      environment: { DSH_DESKTOP_HQDFM_ARCHIVE_SOURCE: badLocal },
+      pin: HQDFM_STAND_IN_PIN,
+    })).rejects.toThrow(/SHA-256/u)
+    expect(existsSync(hqdfmArchivePath(workspace('hqdfm-bad-cache2-')))).toBe(false)
+    await expect(ensureHqdfmArchive({
+      cacheRoot: workspace('hqdfm-rel-cache-'),
+      warn: () => {},
+      environment: { DSH_DESKTOP_HQDFM_ARCHIVE_SOURCE: 'relative/HQDFM.zip' },
+      pin: HQDFM_STAND_IN_PIN,
+    })).rejects.toThrow(/absolute path/u)
+    await expect(ensureHqdfmArchive({
+      cacheRoot: workspace('hqdfm-missing-cache-'),
+      warn: () => {},
+      environment: { DSH_DESKTOP_HQDFM_ARCHIVE_SOURCE: join(local, 'missing.zip') },
+      pin: HQDFM_STAND_IN_PIN,
+    })).rejects.toThrow(/does not exist/u)
+  })
+
+  it('extracts the complete Qt tree into hqdfm/ preserving plugins and data files', async () => {
+    const destination = resetDirectory(workspace('hqdfm-stage-'))
+    const ok = await stageHqdfm({
+      archive: join(workspace('hqdfm-archive-'), 'HQDFM.zip'),
+      destination,
+      extract: async (_archive, dir) => {
+        // Also cover an archive wrapped in a single top-level folder.
+        const appDir = join(dir, 'HQDFM')
+        writeFakeHqdfm(appDir)
+      },
+    })
+    expect(ok).toBe(true)
+    expect(isStagedExecutable(join(destination, 'hqdfm', 'HQDFM-Lite.exe'))).toBe(true)
+    expect(readFileSync(join(destination, 'hqdfm', 'imageformats', 'qjpeg.dll'))).toHaveLength(fakeExecutable('qjpeg').length)
+    expect(existsSync(join(destination, 'hqdfm', 'platforms', 'qwindows.dll'))).toBe(true)
+    expect(existsSync(join(destination, 'hqdfm', 'app.dat'))).toBe(true)
+    expect(readdirSync(destination)).toEqual(['hqdfm'])
+  })
+
+  it('returns false and cleans staging when Qt runtime files are missing', async () => {
+    const destination = resetDirectory(workspace('hqdfm-incomplete-'))
+    const ok = await stageHqdfm({
+      archive: 'HQDFM.zip',
+      destination,
+      extract: async (_archive, dir) => {
+        mkdirSync(join(dir, 'hqdfm'), { recursive: true })
+        writeFileSync(join(dir, 'hqdfm', HQDFM_EXECUTABLE), fakeExecutable('hqdfm'))
+        writeFileSync(join(dir, 'hqdfm', 'Qt5Core.dll'), fakeExecutable('core'))
+      },
+    })
+    expect(ok).toBe(false)
+    expect(readdirSync(destination)).toEqual([])
+  })
+
+  it('fails payload staging when HQDFM is unavailable or incomplete', async () => {
+    const base = {
+      buildRoot: workspace('hqdfm-payload-'),
+      xiaoqiuSource: xiaoqiuSource(),
+      cacheRoot: workspace('hqdfm-payload-cache-'),
+      ensureArchive: async () => undefined,
+      ensureSevenZip: async () => join(workspace('hqdfm-7z-'), '7z2606-extra.7z'),
+      stageSevenZip: async ({ destination }: { destination: string }) => {
+        writeFileSync(join(destination, '7za.exe'), fakeExecutable('7za'))
+        return true
+      },
+      ensureAria2: async () => join(workspace('hqdfm-aria-'), 'aria2.zip'),
+      stageAria2: async ({ destination }: { destination: string }) => {
+        writeFileSync(join(destination, 'aria2c.exe'), fakeExecutable('aria2'))
+        return true
+      },
+      ensureKicadOpenPoc: async () => undefined,
+    }
+    await expect(stageNativeTools({ ...base, ensureHqdfm: async () => undefined }))
+      .rejects.toThrow(/HQDFM archive could not be acquired/u)
+    await expect(stageNativeTools({
+      ...base,
+      ensureHqdfm: async () => '/cache/HQDFM.zip',
+      stageHqdfm: async () => false,
+    })).rejects.toThrow(/complete HQDFM-Lite Qt application/u)
+  })
+})
+
 describe('staging the whole payload', () => {
-  it('stages Xiaoqiu, 7za, aria2, gltfpack and kicad-open-poc with a manifest that describes all five', async () => {
+  it('stages Xiaoqiu, 7za, aria2, HQDFM, gltfpack and kicad-open-poc with a manifest that describes all six', async () => {
     const buildRoot = workspace('payload-')
     const { directory, manifest } = await stageNativeTools({
       buildRoot,
       xiaoqiuSource: xiaoqiuSource('0.7.29'),
       cacheRoot: workspace('payload-cache-'),
+      ...mockHqdfmHooks,
       ensureArchive: async () => join(workspace('payload-archive-'), 'gltfpack-windows.zip'),
       stageGltfpack: async ({ destination }) => {
         writeFileSync(join(destination, 'gltfpack.exe'), fakeExecutable('gltfpack'))
@@ -470,6 +636,15 @@ describe('staging the whole payload', () => {
       source: KICAD_OPEN_POC_URL,
       sha256: KICAD_OPEN_POC_SHA256,
     })
+    expect(manifest.tools.hqdfm).toEqual({
+      available: true,
+      executable: HQDFM_EXECUTABLE,
+      directory: 'hqdfm',
+      version: HQDFM_VERSION,
+      source: HQDFM_URL,
+      sha256: HQDFM_SHA256,
+    })
+    expect(isStagedExecutable(join(directory, 'hqdfm', HQDFM_EXECUTABLE))).toBe(true)
     const written = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8')) as typeof manifest
     expect(written).toEqual(manifest)
     expect(isStagedExecutable(join(directory, 'Xiaoqiu.exe'))).toBe(true)
@@ -489,6 +664,7 @@ describe('staging the whole payload', () => {
       buildRoot,
       xiaoqiuSource: xiaoqiuSource(),
       cacheRoot: workspace('payload-cache2-'),
+      ...mockHqdfmHooks,
       warn,
       ensureArchive: async ({ warn: report }) => { report('native tools: gltfpack is unavailable (offline)'); return undefined },
       ensureSevenZip: async () => join(workspace('payload-7z2-'), '7z2606-extra.7z'),
@@ -518,6 +694,7 @@ describe('staging the whole payload', () => {
       buildRoot,
       xiaoqiuSource: xiaoqiuSource(),
       cacheRoot: workspace('payload-kicad-cache-'),
+      ...mockHqdfmHooks,
       warn,
       ensureArchive: async () => undefined,
       ensureSevenZip: async () => join(workspace('payload-7z-k-'), '7z2606-extra.7z'),
@@ -550,6 +727,7 @@ describe('staging the whole payload', () => {
       buildRoot,
       xiaoqiuSource: xiaoqiuSource(),
       cacheRoot: workspace('payload-cache3-'),
+      ...mockHqdfmHooks,
       warn,
       ensureArchive: async () => join(workspace('payload-archive2-'), 'gltfpack-windows.zip'),
       stageGltfpack: async () => false,
@@ -616,6 +794,7 @@ describe('payload validation', () => {
       xiaoqiu: { available: true as const, executable: 'Xiaoqiu.exe', version: '0.7.29' },
       '7za': { available: true as const, executable: '7za.exe', version: '26.06' },
       aria2: { available: true as const, executable: 'aria2c.exe', version: '1.37.0' },
+      hqdfm: { available: true as const, executable: HQDFM_EXECUTABLE, directory: 'hqdfm', version: HQDFM_VERSION },
     },
   }
 
@@ -624,12 +803,14 @@ describe('payload validation', () => {
     writeFileSync(join(directory, 'Xiaoqiu.exe'), fakeExecutable())
     writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
     writeFileSync(join(directory, 'aria2c.exe'), fakeExecutable('aria2'))
+    writeFakeHqdfm(join(directory, 'hqdfm'))
     writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest))
     expect(() => { validateStagedNativeTools(directory, manifest) }).not.toThrow()
   })
 
   it('rejects a missing required executable', () => {
     const directory = resetDirectory(workspace('validate-missing-'))
+    writeFakeHqdfm(join(directory, 'hqdfm'))
     writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest))
     expect(() => { validateStagedNativeTools(directory, manifest) }).toThrow(/missing or unusable/u)
   })
@@ -638,6 +819,7 @@ describe('payload validation', () => {
     const directory = resetDirectory(workspace('validate-no-aria2-'))
     writeFileSync(join(directory, 'Xiaoqiu.exe'), fakeExecutable())
     writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
+    writeFakeHqdfm(join(directory, 'hqdfm'))
     writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest))
     expect(() => { validateStagedNativeTools(directory, manifest) }).toThrow(/advertises aria2 but aria2c\.exe is unusable/u)
     // A staged downloader with no manifest entry is just as wrong, the other way.
@@ -652,6 +834,7 @@ describe('payload validation', () => {
     writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
     writeFileSync(join(directory, 'aria2c.exe'), fakeExecutable('aria2'))
     writeFileSync(join(directory, 'manifest.json'), '{}')
+    writeFakeHqdfm(join(directory, 'hqdfm'))
     const withGltfpack = { ...manifest, tools: { ...manifest.tools, gltfpack: { available: true as const, executable: 'gltfpack.exe', version: '1.3' } } }
     expect(() => { validateStagedNativeTools(directory, withGltfpack) }).toThrow(/advertises gltfpack/u)
   })
@@ -662,6 +845,7 @@ describe('payload validation', () => {
     writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
     writeFileSync(join(directory, 'aria2c.exe'), fakeExecutable('aria2'))
     writeFileSync(join(directory, 'gltfpack.exe'), fakeExecutable('gltfpack'))
+    writeFakeHqdfm(join(directory, 'hqdfm'))
     writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest))
     expect(() => { validateStagedNativeTools(directory, manifest) }).toThrow(/not in the manifest/u)
   })
@@ -679,12 +863,22 @@ describe('payload validation', () => {
         kicadOpenPoc: { available: true as const, executable: 'kicad-open-poc.exe', version: '0.2.0' },
       },
     }
+    writeFakeHqdfm(join(directory, 'hqdfm'))
     expect(() => { validateStagedNativeTools(directory, withKicad) })
       .toThrow(/advertises kicadOpenPoc but its executable is unusable/u)
     writeFileSync(join(directory, 'kicad-open-poc.exe'), fakeExecutable('kicad'))
     expect(() => { validateStagedNativeTools(directory, manifest) })
       .toThrow(/kicad-open-poc\.exe is staged but not in the manifest/u)
     expect(() => { validateStagedNativeTools(directory, withKicad) }).not.toThrow()
+  })
+
+  it('rejects a missing or incomplete staged HQDFM application', () => {
+    const directory = resetDirectory(workspace('validate-hqdfm-'))
+    for (const file of ['Xiaoqiu.exe', '7za.exe', 'aria2c.exe']) writeFileSync(join(directory, file), fakeExecutable('x'))
+    expect(() => { validateStagedNativeTools(directory, manifest) }).toThrow(/hqdfm/u)
+    writeFakeHqdfm(join(directory, 'hqdfm'))
+    rmSync(join(directory, 'hqdfm', 'platforms', 'qwindows.dll'))
+    expect(() => { validateStagedNativeTools(directory, manifest) }).toThrow(/hqdfm/u)
   })
 })
 

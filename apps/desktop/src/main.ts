@@ -32,6 +32,7 @@ import { DesktopProjectManager } from './project-manager.ts'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
 import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-view.ts'
 import { DesktopDfmHost, type DfmBounds } from './dfm-host.ts'
+import { resolveBundledHqdfm } from './native-tools-resolver.ts'
 import { installDesktopFileDrag } from './file-drag.ts'
 import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
@@ -647,6 +648,11 @@ async function main(): Promise<void> {
    */
   const dfmHost = new DesktopDfmHost({
     window: () => mainWindow,
+    resolveExecutable: () => resolveBundledHqdfm({
+      resourcesPath: process.resourcesPath,
+      appPath: app.getAppPath(),
+      isPackaged: app.isPackaged,
+    }),
     onStatus: (status) => {
       const owner = mainWindow
       if (owner !== undefined && !owner.isDestroyed()) owner.webContents.send(DESKTOP_IPC.dfmState, status)
@@ -1057,10 +1063,11 @@ async function main(): Promise<void> {
     assertMainApplication(event)
     try {
       if (options === null || typeof options !== 'object') throw new Error('DFM start options must be an object')
-      const { executable, gerberPath, bounds } = options as Record<string, unknown>
-      if (typeof executable !== 'string' || typeof gerberPath !== 'string') throw new Error('DFM start requires an executable and a Gerber directory')
+      // HQDFM comes from the validated native-tools manifest; renderer-supplied executable paths are ignored.
+      const { gerberPath, bounds } = options as Record<string, unknown>
+      if (typeof gerberPath !== 'string') throw new Error('DFM start requires a Gerber directory')
       const identity = readDfmIdentity()
-      await dfmHost.start({ executable, token: identity.token, userId: identity.userId, gerberPath, bounds: dfmBoundsOf(bounds) })
+      await dfmHost.start({ token: identity.token, userId: identity.userId, gerberPath, bounds: dfmBoundsOf(bounds) })
       return { ok: true, status: dfmHost.status() }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error), status: dfmHost.status() }

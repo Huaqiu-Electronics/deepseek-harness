@@ -15,14 +15,14 @@
  * @module @deepseek-ai/dsh-desktop-host/native-tools
  */
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 
 /** Cordis service key a plugin reads the registry from. */
 export const NATIVE_TOOLS_SERVICE = 'desktopNativeTools'
 
 /** Programs the desktop package may provide. */
-export type NativeToolName = 'xiaoqiu' | 'gltfpack' | '7za' | 'aria2' | 'kicadOpenPoc'
+export type NativeToolName = 'xiaoqiu' | 'gltfpack' | '7za' | 'aria2' | 'kicadOpenPoc' | 'hqdfm'
 
 /** One available program. */
 export interface NativeToolDescriptor {
@@ -30,6 +30,12 @@ export interface NativeToolDescriptor {
   readonly name: NativeToolName
   /** Absolute path of an executable that exists. */
   readonly executablePath: string
+  /**
+   * Application directory the process must be launched with as its working
+   * directory (for single-file tools, the platform native-tools directory; for a
+   * Qt application such as HQDFM, its staged application root).
+   */
+  readonly workingDirectory: string
   /** Version the manifest recorded. */
   readonly version: string
   /** Platform the program was packaged for. */
@@ -52,6 +58,7 @@ export interface NativeToolRegistry {
 interface ManifestTool {
   readonly available?: unknown
   readonly executable?: unknown
+  readonly directory?: unknown
   readonly version?: unknown
 }
 
@@ -104,18 +111,40 @@ function readManifest(directory: string): { platform: string; architecture: stri
 }
 
 /**
+ * Resolve an optional relative application directory strictly inside `root`.
+ *
+ * Absolute paths, drive-prefixed or rooted paths, empty segments and `.`/`..`
+ * traversal segments are all refused so a manifest value can never point the
+ * working directory outside the native-tools root.
+ * @param root - Trusted native-tools root directory.
+ * @param raw - Manifest `directory` value, or `undefined` for the root itself.
+ * @returns absolute directory path inside `root`, or `undefined` when invalid.
+ */
+export function resolveContainedDirectory(root: string, raw: unknown): string | undefined {
+  if (raw === undefined) return root
+  if (typeof raw !== 'string' || raw === '' || raw.includes('\0') || raw.includes(':')) return undefined
+  if (isAbsolute(raw) || raw.startsWith('/') || raw.startsWith('\\')) return undefined
+  const segments = raw.split(/[\\/]/u)
+  if (segments.some(segment => segment === '' || segment === '.' || segment === '..')) return undefined
+  const resolved = resolve(root, ...segments)
+  const rel = relative(root, resolved)
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return undefined
+  return resolved
+}
+
+/**
  * The parts of a manifest entry a consumer may rely on.
  * @param entry - manifest entry.
  * @returns the executable name and version, or `undefined` when unusable.
  */
-function usableTool(entry: ManifestTool | undefined): { executable: string; version: string } | undefined {
+function usableTool(entry: ManifestTool | undefined): { executable: string; version: string; directory?: unknown } | undefined {
   if (entry === undefined || entry.available !== true) return undefined
   const name = entry.executable
   if (typeof name !== 'string' || name === '' || name.includes('/') || name.includes('\\') || name === '.' || name === '..') {
     return undefined
   }
   if (typeof entry.version !== 'string' || entry.version === '') return undefined
-  return { executable: name, version: entry.version }
+  return { executable: name, version: entry.version, ...(entry.directory !== undefined ? { directory: entry.directory } : {}) }
 }
 
 /**
@@ -142,10 +171,19 @@ export function createNativeToolRegistry(options: NativeToolsOptions): NativeToo
     // kicad-open-poc is a Windows x64 PE helper. Non-Windows builds do not stage
     // it, and an unsupported Windows architecture must fall back to KiCad's
     // direct editor launch rather than trying to execute an x64 binary.
-    if (name === 'kicadOpenPoc' && (platform !== 'win32' || architecture !== 'x64')) return undefined
+    if ((name === 'kicadOpenPoc' || name === 'hqdfm') && (platform !== 'win32' || architecture !== 'x64')) return undefined
     const tool = usableTool(manifest?.tools[name])
     if (manifest === undefined || tool === undefined) return undefined
-    const executablePath = join(directory, tool.executable)
+    const workingDirectory = resolveContainedDirectory(directory, tool.directory)
+    if (workingDirectory === undefined) {
+      warn(`desktop native tools: ${name} has an unsafe directory entry in the manifest`)
+      return undefined
+    }
+    if (!existsSync(workingDirectory) || !statSync(workingDirectory).isDirectory()) {
+      warn(`desktop native tools: ${name} application directory ${workingDirectory} does not exist`)
+      return undefined
+    }
+    const executablePath = join(workingDirectory, tool.executable)
     // A manifest that promises a program it does not ship is a packaging fault; the
     // consumer must see "unavailable" rather than a path that fails to start.
     if (!existsSync(executablePath)) {
@@ -159,6 +197,7 @@ export function createNativeToolRegistry(options: NativeToolsOptions): NativeToo
     return {
       name,
       executablePath,
+      workingDirectory,
       version: tool.version,
       platform: manifest.platform,
       architecture: manifest.architecture,

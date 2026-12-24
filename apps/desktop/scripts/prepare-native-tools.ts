@@ -11,6 +11,11 @@
  * is used when it is present, and a missing checkout fails the build instead of
  * shipping a desktop without its companion window.
  *
+ * HQDFM is the required built-in DFM component on Windows x64: staging fails the
+ * Windows build if its pinned archive cannot be verified or extracted. A local
+ * `HQDFM.zip` for offline builds may be supplied through
+ * `DSH_DESKTOP_HQDFM_ARCHIVE_SOURCE`; it is held to the same SHA-256 pin.
+ *
  * kicad-open-poc is the optional pinned helper that opens a KiCad project in its
  * Project Manager and then the requested editor. Without it the plugin keeps the
  * existing direct editor launch.
@@ -69,6 +74,7 @@ export async function prepareNativeToolsForTarget(
     buildRoot: paths.root,
     xiaoqiuSource: resolveXiaoqiuSource(environment),
     cacheRoot: nativeToolsCacheRoot(environment),
+    environment,
   })
   const tools = Object.entries(manifest.tools as Record<string, { version: string }>)
     .map(([name, tool]) => `${name} ${tool.version}`)

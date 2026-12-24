@@ -18,6 +18,7 @@ import * as readline from 'node:readline'
 import type { BrowserWindow } from 'electron'
 import { existsSync } from 'node:fs'
 import { handleToHex, win32Host, win32HostAvailable, type Win32HostApi } from './win32-host.ts'
+import { resolveBundledHqdfm } from './native-tools-resolver.ts'
 
 /** Bounds of the DFM content area in CSS pixels, relative to the window's viewport. */
 export interface DfmBounds {
@@ -28,8 +29,13 @@ export interface DfmBounds {
   readonly devicePixelRatio: number
 }
 
+/** Location of the bundled HQDFM executable and its application working directory. */
+export interface DfmExecutableLocation {
+  readonly executablePath: string
+  readonly workingDirectory: string
+}
+
 export interface DfmStartOptions {
-  readonly executable: string
   readonly token: string | null
   readonly userId: string | null
   readonly gerberPath: string
@@ -158,9 +164,17 @@ export class DesktopDfmHost implements DfmHost {
   #exposeReasons = new Set<string>()
   #disposed = false
 
-  constructor(options: { readonly window: () => BrowserWindow | undefined; readonly onStatus?: (status: DfmHostStatus) => void }) {
+  readonly #resolveExecutable: () => DfmExecutableLocation
+
+  constructor(options: {
+    readonly window: () => BrowserWindow | undefined
+    readonly onStatus?: (status: DfmHostStatus) => void
+    readonly resolveExecutable?: () => DfmExecutableLocation
+  }) {
     this.#window = options.window
     this.#onStatus = options.onStatus ?? (() => {})
+    this.#resolveExecutable = options.resolveExecutable
+      ?? (() => resolveBundledHqdfm({ resourcesPath: process.resourcesPath, isPackaged: true }))
   }
 
   get supported(): boolean {
@@ -206,7 +220,6 @@ export class DesktopDfmHost implements DfmHost {
 
   async start(options: DfmStartOptions): Promise<void> {
     if (!this.supported) throw new Error(this.#nativeError ?? 'native window embedding is not supported on this platform')
-    if (typeof options.executable !== 'string' || options.executable.trim() === '') throw new Error('HQDFM executable is not configured')
     if (typeof options.gerberPath !== 'string' || options.gerberPath.trim() === '') throw new Error('Gerber directory is empty')
     if (!validBounds(options.bounds)) throw new Error('DFM workspace bounds are invalid')
     this.#bounds = normalizeBounds(options.bounds)
@@ -222,7 +235,14 @@ export class DesktopDfmHost implements DfmHost {
       return
     }
     if (this.#busy) throw new Error('HQDFM is already starting')
-    if (!existsSync(options.executable)) throw new Error(`HQDFM executable not found: ${options.executable}`)
+    // Always resolved internally from the staged manifest, never from caller/renderer input.
+    const resolved = this.#resolveExecutable()
+    if (typeof resolved?.workingDirectory !== 'string' || !existsSync(resolved.workingDirectory)) {
+      throw new Error(`HQDFM application directory not found: ${String(resolved?.workingDirectory)}`)
+    }
+    if (typeof resolved.executablePath !== 'string' || !existsSync(resolved.executablePath)) {
+      throw new Error(`HQDFM executable not found: ${String(resolved.executablePath)}`)
+    }
 
     this.#busy = true
     this.#error = undefined
@@ -234,7 +254,7 @@ export class DesktopDfmHost implements DfmHost {
       const hostHwnd = this.#hostHwnd
       if (hostHwnd === undefined) throw new Error('the native host window could not be created')
       const args = this.#launchArguments(options)
-      this.#spawn(options.executable, args, { DSH_EMBED_HOST: hostHwnd, QT_ENABLE_HIGHDPI_SCALING: '1' })
+      this.#spawn(resolved.executablePath, args, { DSH_EMBED_HOST: hostHwnd, QT_ENABLE_HIGHDPI_SCALING: '1' }, resolved.workingDirectory)
       this.#gerberPath = options.gerberPath
       this.#emitStatus()
 
@@ -377,9 +397,10 @@ export class DesktopDfmHost implements DfmHost {
     return args
   }
 
-  #spawn(executable: string, args: string[], env: NodeJS.ProcessEnv): void {
+  #spawn(executable: string, args: string[], env: NodeJS.ProcessEnv, cwd: string): void {
     this.#expectedExit = false
     const child = spawn(executable, args, {
+      cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
       env: { ...process.env, ...env },

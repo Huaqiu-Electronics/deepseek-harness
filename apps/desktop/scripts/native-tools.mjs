@@ -13,23 +13,24 @@
  *   module never compiles it; it runs the package's existing `build.mjs`, so the
  *   assembly version keeps following the package version and there is one
  *   compiler invocation, not two.
- * - **gltfpack**, **7za**, **aria2c** and **kicad-open-poc** are pinned release
- *   inputs. They are pinned by URL and SHA-256 and cached outside the repository
- *   because a download per build is pure waste. An input is only ever used after
- *   its digest matches; anything else is either reacquired (a corrupt cache entry)
- *   or refused (a mismatched download). gltfpack and kicad-open-poc are optional —
- *   the PCB preview and KiCad's direct editor launch work without them — while 7za
- *   and aria2c are required: they are the installer's archive extractor and its
- *   downloader, and a build that silently shipped without either would leave every
- *   toolchain install with nothing to run.
+ * - **gltfpack**, **7za**, **aria2c**, **HQDFM** and **kicad-open-poc** are pinned
+ *   release inputs. They are pinned by URL and SHA-256 and cached outside the
+ *   repository because a download per build is pure waste. An input is only ever
+ *   used after its digest matches; anything else is either reacquired (a corrupt
+ *   cache entry) or refused (a mismatched download). gltfpack and kicad-open-poc
+ *   are optional — the PCB preview and KiCad's direct editor launch work without
+ *   them — while 7za, aria2c and HQDFM are required: 7za and aria2c are the
+ *   installer's archive extractor and downloader, and HQDFM is the built-in DFM
+ *   engine, so a Windows build that silently shipped without HQDFM would ship a
+ *   DFM workbench that can never start.
  *
  * @module desktop/native-tools
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
-  closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync,
-  writeFileSync,
+  closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync,
+  rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
@@ -89,6 +90,26 @@ export const ARIA2_SHA256 = '67d015301eef0b612191212d564c5bb0a14b5b9c4796b764542
 export const ARIA2_ENTRY = `aria2-${ARIA2_VERSION}-win-64bit-build1/aria2c.exe`
 /** Name the executable is staged under. */
 export const ARIA2_EXECUTABLE = 'aria2c.exe'
+
+/** Pinned HQDFM Lite release bundled as the built-in DFM component (Windows x64 only). */
+export const HQDFM_VERSION = '0.0.1'
+/** Release archive name published by HQDFM. */
+export const HQDFM_ARCHIVE = 'HQDFM.zip'
+/** Pinned download; no other version or mirror is substituted. */
+export const HQDFM_URL = `https://github.com/Huaqiu-Electronics/HQDFM/releases/download/${HQDFM_VERSION}/${HQDFM_ARCHIVE}`
+/** SHA-256 of {@link HQDFM_URL}; an archive that does not match is never used. */
+export const HQDFM_SHA256 = '0772c215c6612b9b9520af24514f1928cc655cda59450e18cb36266705fa749a'
+/** Main executable inside the HQDFM application directory. */
+export const HQDFM_EXECUTABLE = 'HQDFM-Lite.exe'
+/** Subdirectory of the native-tools target tree holding the complete Qt application. */
+export const HQDFM_DIRECTORY = 'hqdfm'
+/** Runtime files that must sit beside {@link HQDFM_EXECUTABLE} for Qt and plugin discovery to work. */
+export const HQDFM_RUNTIME_FILES = Object.freeze([
+  'Qt5Core.dll',
+  'Qt5Gui.dll',
+  'Qt5Widgets.dll',
+  'platforms/qwindows.dll',
+])
 
 /** Manifest file name inside the packaged directory. */
 export const NATIVE_TOOLS_MANIFEST = 'manifest.json'
@@ -165,6 +186,16 @@ export function aria2ArchivePath(cacheRoot) {
 }
 
 /**
+ * Cached archive path for the pinned HQDFM release.
+ * @param cacheRoot - {@link nativeToolsCacheRoot} result.
+ * @returns `<cache>/native-tools/hqdfm/v0.0.1/win32-x64/HQDFM.zip`.
+ */
+export function hqdfmArchivePath(cacheRoot) {
+  return join(cacheRoot, 'native-tools', 'hqdfm', `v${HQDFM_VERSION}`,
+    `${NATIVE_TOOLS_PLATFORM}-${NATIVE_TOOLS_ARCHITECTURE}`, HQDFM_ARCHIVE)
+}
+
+/**
  * Cached executable path for the pinned kicad-open-poc release.
  * @param cacheRoot - {@link nativeToolsCacheRoot} result.
  * @returns `<cache>/native-tools/kicad-open-poc/v0.2.0/win32-x64/kicad-open-poc.exe`.
@@ -191,6 +222,8 @@ export const SEVENZIP_PIN = Object.freeze({ url: SEVENZIP_URL, sha256: SEVENZIP_
 export const ARIA2_PIN = Object.freeze({ url: ARIA2_URL, sha256: ARIA2_SHA256 })
 /** The pinned kicad-open-poc release: one URL, one digest, no substitute. */
 export const KICAD_OPEN_POC_PIN = Object.freeze({ url: KICAD_OPEN_POC_URL, sha256: KICAD_OPEN_POC_SHA256 })
+/** The pinned HQDFM release: one URL, one digest, no substitute. */
+export const HQDFM_PIN = Object.freeze({ url: HQDFM_URL, sha256: HQDFM_SHA256 })
 
 /**
  * Whether a file is the archive one pin describes.
@@ -370,6 +403,56 @@ export async function ensureAria2Archive(options) {
 }
 
 /**
+ * Acquire the pinned HQDFM archive.
+ *
+ * `DSH_DESKTOP_HQDFM_ARCHIVE_SOURCE` (read from `options.environment`, defaulting
+ * to `process.env`) names a local `HQDFM.zip` for offline builds. Unlike an
+ * optional tool, an invalid local override never falls back to a silent skip: a
+ * relative path, a missing file, or a SHA-256 mismatch throws before anything is
+ * staged. A verified local archive is still copied into the cache through a
+ * temporary file and an atomic rename, never referenced in place.
+ * @param options - Cache inputs, as {@link ensurePinnedArchive}, plus `environment` and optional `pin`.
+ * @returns the verified archive path, or `undefined` when a download could not be acquired.
+ */
+export async function ensureHqdfmArchive(options) {
+  const environment = options.environment ?? process.env
+  const localSource = environment.DSH_DESKTOP_HQDFM_ARCHIVE_SOURCE
+  const pin = options.pin ?? HQDFM_PIN
+  const target = hqdfmArchivePath(options.cacheRoot)
+  if (localSource !== undefined && localSource.trim() !== '') {
+    const source = localSource.trim()
+    if (!isAbsolute(source) || source.includes('\0')) {
+      throw new Error('native tools: DSH_DESKTOP_HQDFM_ARCHIVE_SOURCE must be an absolute path')
+    }
+    if (!existsSync(source) || !statSync(source).isFile()) {
+      throw new Error(`native tools: DSH_DESKTOP_HQDFM_ARCHIVE_SOURCE archive does not exist: ${source}`)
+    }
+    const digest = fileDigest(source)
+    if (digest !== pin.sha256) {
+      throw new Error(`native tools: local HQDFM archive ${source} has SHA-256 ${digest}, expected the pinned ${pin.sha256}`)
+    }
+    if (isPinnedArchive(target, pin.sha256)) return target
+    const staged = await ensurePinnedArchive({
+      ...options,
+      path: target,
+      label: 'HQDFM (local archive)',
+      pin,
+      download: async (_url, destination) => { copyFileSync(source, destination) },
+    })
+    if (staged === undefined) {
+      throw new Error(`native tools: could not seed the cache with the local HQDFM archive from ${source}`)
+    }
+    return staged
+  }
+  return ensurePinnedArchive({
+    ...options,
+    path: target,
+    label: 'HQDFM',
+    pin,
+  })
+}
+
+/**
  * Acquire the pinned kicad-open-poc executable.
  * @param options - Cache inputs, as {@link ensurePinnedArchive}.
  * @returns the verified executable path, or `undefined` when unavailable.
@@ -545,6 +628,76 @@ export async function stageAria2({ archive, destination, extract = extractArchiv
 }
 
 /**
+ * Check that a directory holds the HQDFM executable and its Qt runtime layout.
+ * @param directory - Candidate application directory.
+ * @returns `true` when the executable and required Qt runtime files exist.
+ */
+function isCompleteHqdfmDirectory(directory) {
+  if (!isStagedExecutable(join(directory, HQDFM_EXECUTABLE))) return false
+  return HQDFM_RUNTIME_FILES.every(relative => {
+    const candidate = join(directory, ...relative.split('/'))
+    return existsSync(candidate) && statSync(candidate).isFile()
+  })
+}
+
+/**
+ * Find the directory inside the extracted tree that holds `HQDFM-Lite.exe`.
+ *
+ * The pinned release stores the application at the ZIP root, but locating the
+ * executable up to a few levels deep also tolerates a release wrapped in one
+ * top-level folder without flattening anything underneath it.
+ * @param staging - Extracted staging directory.
+ * @param depth - Remaining search depth.
+ * @returns the application directory, or `undefined`.
+ */
+function findHqdfmApplicationRoot(staging, depth = 3) {
+  if (isCompleteHqdfmDirectory(staging)) return staging
+  if (depth === 0 || !existsSync(staging)) return undefined
+  for (const entry of readdirSync(staging, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const found = findHqdfmApplicationRoot(join(staging, entry.name), depth - 1)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
+/**
+ * Extract and stage the complete HQDFM Qt application tree.
+ *
+ * The whole application directory is copied into `<destination>/hqdfm` with its
+ * relative layout intact — Qt DLLs, `platforms/`, `imageformats/`, models and
+ * data files beside `HQDFM-Lite.exe` — never just the `.exe`. Temporary
+ * extraction directories and any partial target directory are removed when
+ * staging fails.
+ * @param options - Staging inputs.
+ * @param options.archive - Verified archive.
+ * @param options.destination - Staged native-tools directory.
+ * @param options.extract - Archive extractor; injected by tests.
+ * @returns `true` when a complete application was staged, `false` when the archive was incomplete.
+ */
+export async function stageHqdfm({ archive, destination, extract = extractArchive }) {
+  const staging = join(destination, `.unpack-hqdfm-${String(process.pid)}-${String(Date.now())}`)
+  const target = join(destination, HQDFM_DIRECTORY)
+  mkdirSync(staging, { recursive: true })
+  try {
+    await extract(archive, staging)
+    const appRoot = findHqdfmApplicationRoot(staging)
+    if (appRoot === undefined) {
+      rmSync(target, { recursive: true, force: true })
+      return false
+    }
+    rmSync(target, { recursive: true, force: true })
+    cpSync(appRoot, target, { recursive: true })
+    return isCompleteHqdfmDirectory(target)
+  } catch (error) {
+    rmSync(target, { recursive: true, force: true })
+    throw error
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
+}
+
+/**
  * Write the manifest that tells the runtime what was staged.
  * @param directory - Staged native-tools directory.
  * @param manifest - Manifest to write.
@@ -559,15 +712,16 @@ export function writeManifest(directory, manifest) {
 /**
  * Stage every native tool for the Windows distribution.
  *
- * Failure policy follows ownership: Xiaoqiu, 7za and aria2 are required, so a
- * failed build or acquisition throws and blocks packaging; gltfpack and
- * kicad-open-poc are optional, so a failed acquisition only warns and is omitted
- * from both the directory and the manifest. A stale executable can never survive,
- * because the staging directory is recreated from nothing.
+ * Failure policy follows ownership: Xiaoqiu, 7za, aria2 and HQDFM are required, so
+ * a failed build, acquisition or extraction throws and blocks packaging; gltfpack
+ * and kicad-open-poc are optional, so a failed acquisition only warns and is
+ * omitted from both the directory and the manifest. A stale executable can never
+ * survive, because the staging directory is recreated from nothing.
  * @param options - Staging inputs.
  * @param options.buildRoot - Target build directory.
  * @param options.xiaoqiuSource - `packages/dsh-xiaoqiu` checkout.
  * @param options.cacheRoot - Native-tool cache root.
+ * @param options.environment - Packaging environment (used by the HQDFM local archive override).
  * @param options.warn - Warning sink.
  * @param options.stageXiaoqiu - Xiaoqiu stager; injected by tests.
  * @param options.ensureArchive - gltfpack archive acquirer; injected by tests.
@@ -576,12 +730,14 @@ export function writeManifest(directory, manifest) {
  * @param options.stageSevenZip - 7za stager; injected by tests.
  * @param options.ensureAria2 - aria2 archive acquirer; injected by tests.
  * @param options.stageAria2 - aria2 stager; injected by tests.
+ * @param options.ensureHqdfm - HQDFM archive acquirer; injected by tests.
+ * @param options.stageHqdfm - HQDFM stager; injected by tests.
  * @param options.ensureKicadOpenPoc - kicad-open-poc acquirer; injected by tests.
  * @param options.stageKicadOpenPoc - kicad-open-poc stager; injected by tests.
  * @returns the staged directory and manifest.
  */
 export async function stageNativeTools({
-  buildRoot, xiaoqiuSource, cacheRoot, warn = message => { console.warn(message) },
+  buildRoot, xiaoqiuSource, cacheRoot, environment = process.env, warn = message => { console.warn(message) },
   stageXiaoqiu: stageXiaoqiuImpl = stageXiaoqiu,
   ensureArchive = ensureGltfpackArchive,
   stageGltfpack: stageGltfpackImpl = stageGltfpack,
@@ -589,6 +745,8 @@ export async function stageNativeTools({
   stageSevenZip: stageSevenZipImpl = stageSevenZip,
   ensureAria2 = ensureAria2Archive,
   stageAria2: stageAria2Impl = stageAria2,
+  ensureHqdfm: ensureHqdfmImpl = ensureHqdfmArchive,
+  stageHqdfm: stageHqdfmImpl = stageHqdfm,
   ensureKicadOpenPoc: ensureKicadOpenPocImpl = ensureKicadOpenPoc,
   stageKicadOpenPoc: stageKicadOpenPocImpl = stageKicadOpenPoc,
 }) {
@@ -627,6 +785,23 @@ export async function stageNativeTools({
     version: ARIA2_VERSION,
     source: ARIA2_URL,
     sha256: ARIA2_SHA256,
+  }
+  const hqdfmArchive = await ensureHqdfmImpl({ cacheRoot, warn, environment })
+  if (hqdfmArchive === undefined) {
+    throw new Error('native tools: the pinned HQDFM archive could not be acquired, so HQDFM cannot be staged. '
+      + `Seed the cache with a verified ${HQDFM_ARCHIVE} at ${hqdfmArchivePath(cacheRoot)}, `
+      + 'or set DSH_DESKTOP_HQDFM_ARCHIVE_SOURCE to a verified local archive.')
+  }
+  if (!await stageHqdfmImpl({ archive: hqdfmArchive, destination: directory })) {
+    throw new Error('native tools: the HQDFM archive did not contain a complete HQDFM-Lite Qt application')
+  }
+  tools.hqdfm = {
+    available: true,
+    executable: HQDFM_EXECUTABLE,
+    directory: HQDFM_DIRECTORY,
+    version: HQDFM_VERSION,
+    source: HQDFM_URL,
+    sha256: HQDFM_SHA256,
   }
   const archive = await ensureArchive({ cacheRoot, warn })
   if (archive !== undefined) {
@@ -699,6 +874,20 @@ export function validateStagedNativeTools(directory, manifest) {
     throw new Error(`native tools: staged ${ARIA2_EXECUTABLE} is missing from ${directory}`)
   } else if (!isStagedExecutable(stagedAria2)) {
     throw new Error(`native tools: the manifest advertises aria2 but ${ARIA2_EXECUTABLE} is unusable`)
+  }
+  const hqdfm = manifest.tools.hqdfm
+  const stagedHqdfmDir = join(directory, HQDFM_DIRECTORY)
+  if (hqdfm === undefined) {
+    if (existsSync(stagedHqdfmDir)) {
+      throw new Error(`native tools: ${HQDFM_DIRECTORY} is staged but HQDFM is not in the manifest`)
+    }
+    throw new Error(`native tools: staged HQDFM is missing from ${directory}`)
+  }
+  const hqdfmDirName = typeof hqdfm.directory === 'string' && hqdfm.directory !== '' ? hqdfm.directory : HQDFM_DIRECTORY
+  const hqdfmExe = typeof hqdfm.executable === 'string' && hqdfm.executable !== '' ? hqdfm.executable : HQDFM_EXECUTABLE
+  if (hqdfm.available !== true || hqdfmDirName !== HQDFM_DIRECTORY || hqdfmExe !== HQDFM_EXECUTABLE
+    || !isCompleteHqdfmDirectory(join(directory, ...hqdfmDirName.split('/')))) {
+    throw new Error('native tools: the manifest advertises hqdfm but its application directory is unusable')
   }
   const gltfpack = manifest.tools.gltfpack
   const stagedGltfpack = join(directory, 'gltfpack.exe')
