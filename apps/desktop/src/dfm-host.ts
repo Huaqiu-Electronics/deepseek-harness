@@ -15,7 +15,7 @@
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import * as readline from 'node:readline'
-import type { BrowserWindow } from 'electron'
+import { nativeTheme, type BrowserWindow } from 'electron'
 import { existsSync } from 'node:fs'
 import { handleToHex, win32Host, win32HostAvailable, type Win32HostApi } from './win32-host.ts'
 import { resolveBundledHqdfm } from './native-tools-resolver.ts'
@@ -57,6 +57,8 @@ export interface DfmSessionReport {
   readonly tokenStatus: string
   readonly tokenDetail?: string
   readonly userId?: string
+  /** Host theme preference echoed back by HQDFM (`--theme light|dark`). */
+  readonly theme?: HostTheme
   readonly gerberPath?: string
   readonly gerberSource?: string
   readonly gerberOk: boolean
@@ -102,6 +104,18 @@ interface PendingWaiter {
 const HEX_HWND = /^0x[0-9A-Fa-f]{1,16}$/
 const TOKEN_STATUSES: readonly string[] = ['not-supplied', 'checking', 'valid', 'invalid', 'unavailable']
 const SOURCES: readonly string[] = ['launch', 'runtime', 'none', 'ui']
+
+/** Theme preference HQDFM echoes back: what the host sent, or `unknown`/`not-supplied`. */
+export type HostTheme = 'light' | 'dark' | 'unknown' | 'not-supplied'
+const HOST_THEMES: readonly string[] = ['light', 'dark', 'unknown', 'not-supplied']
+
+/**
+ * Host theme preference: the same `nativeTheme.shouldUseDarkColors` the app's own
+ * chrome and theme URL param read, so the embedded HQDFM sees the same mode.
+ */
+function hostTheme(): 'light' | 'dark' {
+  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+}
 const AWAITABLE = new Set(['ready', 'attached', 'detached', 'gerber-opened', 'session-report', 'error'])
 const Z_ORDER_INTERVAL_MS = 150
 const READY_TIMEOUT_MS = 15_000
@@ -394,6 +408,9 @@ export class DesktopDfmHost implements DfmHost {
     if (options.token !== null && options.token.trim() !== '') args.push('--dsh-token', options.token.trim())
     if (options.userId !== null && options.userId.trim() !== '') args.push('--dsh-user-id', options.userId.trim())
     args.push('--gerber-path', options.gerberPath)
+    // The host's theme preference travels with the launch (docs/session-protocol.md
+    // §2): light or dark, from the same nativeTheme the app's own UI follows.
+    args.push('--theme', hostTheme())
     return args
   }
 
@@ -493,6 +510,10 @@ export class DesktopDfmHost implements DfmHost {
       typeof value === 'string' && SOURCES.includes(value) ? value : fallback
     const tokenDetail = nonEmpty(event.tokenDetail) ?? previous?.tokenDetail
     const userId = nonEmpty(event.userId) ?? previous?.userId
+    const themeRaw = event.theme
+    const theme = typeof themeRaw === 'string' && HOST_THEMES.includes(themeRaw)
+      ? (themeRaw as HostTheme)
+      : previous?.theme
     const gerberPath = ok ? (nonEmpty(event.gerberPath) ?? previous?.gerberPath) : previous?.gerberPath
     const gerberSource = ok ? sourceOf(event.gerberSource, previous?.gerberSource) : previous?.gerberSource
     const gerberError = ok ? undefined : [nonEmpty(event.error) ?? 'error', nonEmpty(event.errorMessage)].filter(part => part !== undefined).join(': ')
@@ -501,6 +522,7 @@ export class DesktopDfmHost implements DfmHost {
       tokenStatus,
       ...(tokenDetail === undefined ? {} : { tokenDetail }),
       ...(userId === undefined ? {} : { userId }),
+      ...(theme === undefined ? {} : { theme }),
       ...(gerberPath === undefined ? {} : { gerberPath }),
       ...(gerberSource === undefined ? {} : { gerberSource }),
       gerberOk: ok ? event.gerberOk === true : (previous?.gerberOk ?? false),
