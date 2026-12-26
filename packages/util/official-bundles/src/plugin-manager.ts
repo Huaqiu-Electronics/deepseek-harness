@@ -15,6 +15,9 @@ export const PROTECTED_PLUGINS: ReadonlySet<string> = new Set([
   '@deepseek-ai/cordis-plugin-timer', '@deepseek-ai/dsh-client-connection',
   '@deepseek-ai/dsh-host-frontend-static', '@deepseek-ai/dsh-tools',
   '@deepseek-ai/dsh-hmr',
+  // This fork's only plugin-manager UI lives in the Huaqiu Plugin Market row shipped by
+  // @huaqiu/hardware-engineering; disabling that bundle would remove the entry back to it.
+  '@huaqiu/dsh-plugin-market',
 ])
 
 /**
