@@ -7,26 +7,19 @@
  * them once, into a directory Electron Builder copies to `resources/native-tools`
  * and the Host reads from disk.
  *
- * Two kinds of input, two rules:
- *
- * - **Xiaoqiu** is compiled from the plugin repository's own C# source. This
- *   module never compiles it; it runs the package's existing `build.mjs`, so the
- *   assembly version keeps following the package version and there is one
- *   compiler invocation, not two.
- * - **gltfpack**, **7za**, **aria2c**, **HQDFM** and **kicad-open-poc** are pinned
- *   release inputs. They are pinned by URL and SHA-256 and cached outside the
- *   repository because a download per build is pure waste. An input is only ever
- *   used after its digest matches; anything else is either reacquired (a corrupt
- *   cache entry) or refused (a mismatched download). gltfpack and kicad-open-poc
- *   are optional — the PCB preview and KiCad's direct editor launch work without
- *   them — while 7za, aria2c and HQDFM are required: 7za and aria2c are the
- *   installer's archive extractor and downloader, and HQDFM is the built-in DFM
- *   engine, so a Windows build that silently shipped without HQDFM would ship a
- *   DFM workbench that can never start.
+ * Every input is a pinned release input: **gltfpack**, **7za**, **aria2c**,
+ * **HQDFM** and **kicad-open-poc** are pinned by URL and SHA-256 and cached
+ * outside the repository because a download per build is pure waste. An input is
+ * only ever used after its digest matches; anything else is either reacquired (a
+ * corrupt cache entry) or refused (a mismatched download). gltfpack and
+ * kicad-open-poc are optional — the PCB preview and KiCad's direct editor launch
+ * work without them — while 7za, aria2c and HQDFM are required: 7za and aria2c
+ * are the installer's archive extractor and downloader, and HQDFM is the built-in
+ * DFM engine, so a Windows build that silently shipped without HQDFM would ship
+ * a DFM workbench that can never start.
  *
  * @module desktop/native-tools
  */
-import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync,
@@ -266,55 +259,6 @@ export function isStagedExecutable(path) {
     closeSync(descriptor)
   }
   return header.toString('ascii') === 'MZ'
-}
-
-/**
- * Read a package version for the manifest.
- * @param packageFile - `package.json` path.
- * @returns the declared version.
- */
-export function packageVersion(packageFile) {
-  const manifest = JSON.parse(readFileSync(packageFile, 'utf8'))
-  if (typeof manifest.version !== 'string' || manifest.version === '') {
-    throw new Error(`native tools: ${packageFile} declares no version`)
-  }
-  return manifest.version
-}
-
-/**
- * Compile Xiaoqiu with the plugin's own build and stage the executable.
- *
- * The build script owns the compiler invocation, the resource embedding and the
- * package-version-to-assembly-version rewrite; re-implementing any of that here
- * would create a second source of truth for a file this repository does not own.
- * @param options - Staging inputs.
- * @param options.sourceDirectory - `packages/dsh-xiaoqiu` checkout.
- * @param options.destination - Staged native-tools directory.
- * @param options.run - Command runner; injected by tests.
- * @returns the staged executable name and version.
- * @throws when the source has no build script, the build fails, or it produced no executable.
- */
-export function stageXiaoqiu({ sourceDirectory, destination, run = runBuild }) {
-  const build = join(sourceDirectory, 'build.mjs')
-  if (!existsSync(build)) {
-    throw new Error(`native tools: no Xiaoqiu build at ${build}. `
-      + 'Set DSH_DESKTOP_XIAOQIU_SOURCE to the dsh-pcb-eda checkout that owns packages/dsh-xiaoqiu.')
-  }
-  run(sourceDirectory)
-  const built = join(sourceDirectory, 'lib', 'Xiaoqiu.exe')
-  if (!isStagedExecutable(built)) {
-    throw new Error(`native tools: Xiaoqiu build produced no usable executable at ${built}`)
-  }
-  copyFileSync(built, join(destination, 'Xiaoqiu.exe'))
-  return { executable: 'Xiaoqiu.exe', version: packageVersion(join(sourceDirectory, 'package.json')) }
-}
-
-/**
- * Run the plugin's build script in its own package directory.
- * @param directory - Package directory.
- */
-function runBuild(directory) {
-  execFileSync(process.execPath, ['build.mjs'], { cwd: directory, stdio: 'inherit' })
 }
 
 /**
@@ -712,18 +656,16 @@ export function writeManifest(directory, manifest) {
 /**
  * Stage every native tool for the Windows distribution.
  *
- * Failure policy follows ownership: Xiaoqiu, 7za, aria2 and HQDFM are required, so
- * a failed build, acquisition or extraction throws and blocks packaging; gltfpack
- * and kicad-open-poc are optional, so a failed acquisition only warns and is
- * omitted from both the directory and the manifest. A stale executable can never
- * survive, because the staging directory is recreated from nothing.
+ * Failure policy follows ownership: 7za, aria2 and HQDFM are required, so a
+ * failed acquisition or extraction throws and blocks packaging; gltfpack and
+ * kicad-open-poc are optional, so a failed acquisition only warns and is omitted
+ * from both the directory and the manifest. A stale executable can never survive,
+ * because the staging directory is recreated from nothing.
  * @param options - Staging inputs.
  * @param options.buildRoot - Target build directory.
- * @param options.xiaoqiuSource - `packages/dsh-xiaoqiu` checkout.
  * @param options.cacheRoot - Native-tool cache root.
  * @param options.environment - Packaging environment (used by the HQDFM local archive override).
  * @param options.warn - Warning sink.
- * @param options.stageXiaoqiu - Xiaoqiu stager; injected by tests.
  * @param options.ensureArchive - gltfpack archive acquirer; injected by tests.
  * @param options.stageGltfpack - gltfpack stager; injected by tests.
  * @param options.ensureSevenZip - 7za archive acquirer; injected by tests.
@@ -737,8 +679,7 @@ export function writeManifest(directory, manifest) {
  * @returns the staged directory and manifest.
  */
 export async function stageNativeTools({
-  buildRoot, xiaoqiuSource, cacheRoot, environment = process.env, warn = message => { console.warn(message) },
-  stageXiaoqiu: stageXiaoqiuImpl = stageXiaoqiu,
+  buildRoot, cacheRoot, environment = process.env, warn = message => { console.warn(message) },
   ensureArchive = ensureGltfpackArchive,
   stageGltfpack: stageGltfpackImpl = stageGltfpack,
   ensureSevenZip = ensureSevenZipArchive,
@@ -751,10 +692,7 @@ export async function stageNativeTools({
   stageKicadOpenPoc: stageKicadOpenPocImpl = stageKicadOpenPoc,
 }) {
   const directory = resetDirectory(nativeToolsTargetDirectory(buildRoot))
-  const xiaoqiu = stageXiaoqiuImpl({ sourceDirectory: xiaoqiuSource, destination: directory })
-  const tools = {
-    xiaoqiu: { available: true, executable: xiaoqiu.executable, version: xiaoqiu.version },
-  }
+  const tools = {}
   const sevenZipArchive = await ensureSevenZip({ cacheRoot, warn })
   if (sevenZipArchive === undefined) {
     throw new Error('native tools: the pinned 7-Zip archive could not be acquired, so 7za.exe cannot be staged. '
@@ -851,10 +789,6 @@ export async function stageNativeTools({
  * unadvertised executable is present.
  */
 export function validateStagedNativeTools(directory, manifest) {
-  const xiaoqiu = manifest.tools.xiaoqiu
-  if (xiaoqiu === undefined || !isStagedExecutable(join(directory, xiaoqiu.executable))) {
-    throw new Error(`native tools: staged ${String(xiaoqiu?.executable ?? 'Xiaoqiu.exe')} is missing or unusable in ${directory}`)
-  }
   const sevenZip = manifest.tools['7za']
   const stagedSevenZip = join(directory, SEVENZIP_EXECUTABLE)
   if (sevenZip === undefined) {

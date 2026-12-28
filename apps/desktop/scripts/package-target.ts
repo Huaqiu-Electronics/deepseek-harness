@@ -524,7 +524,7 @@ export async function packageTarget(
   if (signPrimaryRuntime) await execute(['run', 'sign:primary-runtime'], electronBuilderEnv)
   await execute(['run', 'prepare:packages'], targetEnv)
   // Native helper programs are Windows-only and must exist before electron-builder copies
-  // `native-tools` into the installation; a failed Xiaoqiu build fails the release here.
+  // `native-tools` into the installation; a failed staging step fails the release here.
   if (target.platform === 'win32') await execute(['run', 'prepare:native-tools'], targetEnv)
   // The Win32 host addon that embeds the DFM window is compiled on this host; electron-builder
   // copies `native/win32-host/build/Release/win32_host.node` into `resources/native/win32-host`.

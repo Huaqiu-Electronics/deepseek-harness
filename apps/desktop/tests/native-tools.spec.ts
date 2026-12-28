@@ -16,7 +16,7 @@ import {
   aria2ArchivePath, downloadKicadOpenPoc, ensureAria2Archive, ensureGltfpackArchive, ensureHqdfmArchive, ensureKicadOpenPoc,
   ensureSevenZipArchive, fileDigest, gltfpackArchivePath, hqdfmArchivePath, isPinnedArchive, isStagedExecutable, kicadOpenPocPath,
   nativeToolsCacheRoot, nativeToolsTargetDirectory, resetDirectory, sevenZipArchivePath, stageAria2, stageGltfpack,
-  stageHqdfm, stageKicadOpenPoc, stageNativeTools, stageSevenZip, stageXiaoqiu, validateStagedNativeTools,
+  stageHqdfm, stageKicadOpenPoc, stageNativeTools, stageSevenZip, validateStagedNativeTools,
 } from '../scripts/native-tools.mjs'
 
 const roots: string[] = []
@@ -34,18 +34,6 @@ function workspace(prefix: string): string {
 /** A fake PE: two header bytes plus enough body to count as an executable. */
 function fakeExecutable(tag = 'xiaoqiu'): Buffer {
   return Buffer.concat([Buffer.from('MZ'), Buffer.alloc(8192, tag.charCodeAt(0))])
-}
-
-/** A Xiaoqiu checkout whose build script writes `lib/Xiaoqiu.exe` like the real one. */
-function xiaoqiuSource(version = '0.7.29'): string {
-  const directory = workspace('xiaoqiu-source-')
-  writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: '@huaqiu/dsh-xiaoqiu', version }))
-  writeFileSync(join(directory, 'build.mjs'), [
-    "import { mkdirSync, writeFileSync } from 'node:fs'",
-    "mkdirSync('lib', { recursive: true })",
-    "writeFileSync('lib/Xiaoqiu.exe', Buffer.concat([Buffer.from('MZ'), Buffer.alloc(8192, 88)]))",
-  ].join('\n'))
-  return directory
 }
 
 /**
@@ -92,31 +80,6 @@ describe('staged layout', () => {
     writeFileSync(text, Buffer.alloc(8192, 65))
     expect(isStagedExecutable(text)).toBe(false)
     expect(isStagedExecutable(join(directory, 'absent.exe'))).toBe(false)
-  })
-})
-
-describe('Xiaoqiu staging', () => {
-  it('runs the package build and stages its executable with the package version', () => {
-    const source = xiaoqiuSource('0.7.30')
-    const destination = resetDirectory(workspace('stage-xq-'))
-    const staged = stageXiaoqiu({ sourceDirectory: source, destination })
-    expect(staged).toEqual({ executable: 'Xiaoqiu.exe', version: '0.7.30' })
-    expect(isStagedExecutable(join(destination, 'Xiaoqiu.exe'))).toBe(true)
-  })
-
-  it('refuses a checkout with no build script', () => {
-    const destination = resetDirectory(workspace('stage-xq-missing-'))
-    expect(() => stageXiaoqiu({ sourceDirectory: workspace('empty-'), destination }))
-      .toThrow(/no Xiaoqiu build/u)
-  })
-
-  it('refuses a build that produced no executable', () => {
-    const source = workspace('xq-broken-')
-    writeFileSync(join(source, 'package.json'), JSON.stringify({ version: '0.0.0' }))
-    writeFileSync(join(source, 'build.mjs'), "console.log('nothing to do')\n")
-    const destination = resetDirectory(workspace('stage-xq-broken-'))
-    expect(() => stageXiaoqiu({ sourceDirectory: source, destination }))
-      .toThrow(/produced no usable executable/u)
   })
 })
 
@@ -552,7 +515,6 @@ describe('HQDFM staging and acquisition', () => {
   it('fails payload staging when HQDFM is unavailable or incomplete', async () => {
     const base = {
       buildRoot: workspace('hqdfm-payload-'),
-      xiaoqiuSource: xiaoqiuSource(),
       cacheRoot: workspace('hqdfm-payload-cache-'),
       ensureArchive: async () => undefined,
       ensureSevenZip: async () => join(workspace('hqdfm-7z-'), '7z2606-extra.7z'),
@@ -578,11 +540,10 @@ describe('HQDFM staging and acquisition', () => {
 })
 
 describe('staging the whole payload', () => {
-  it('stages Xiaoqiu, 7za, aria2, HQDFM, gltfpack and kicad-open-poc with a manifest that describes all six', async () => {
+  it('stages 7za, aria2, HQDFM, gltfpack and kicad-open-poc with a manifest that describes all five', async () => {
     const buildRoot = workspace('payload-')
     const { directory, manifest } = await stageNativeTools({
       buildRoot,
-      xiaoqiuSource: xiaoqiuSource('0.7.29'),
       cacheRoot: workspace('payload-cache-'),
       ...mockHqdfmHooks,
       ensureArchive: async () => join(workspace('payload-archive-'), 'gltfpack-windows.zip'),
@@ -607,7 +568,6 @@ describe('staging the whole payload', () => {
       },
     })
     expect(directory).toBe(nativeToolsTargetDirectory(buildRoot))
-    expect(manifest.tools.xiaoqiu).toEqual({ available: true, executable: 'Xiaoqiu.exe', version: '0.7.29' })
     expect(manifest.tools['7za']).toEqual({
       available: true,
       executable: '7za.exe',
@@ -647,7 +607,6 @@ describe('staging the whole payload', () => {
     expect(isStagedExecutable(join(directory, 'hqdfm', HQDFM_EXECUTABLE))).toBe(true)
     const written = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8')) as typeof manifest
     expect(written).toEqual(manifest)
-    expect(isStagedExecutable(join(directory, 'Xiaoqiu.exe'))).toBe(true)
     expect(isStagedExecutable(join(directory, '7za.exe'))).toBe(true)
     expect(isStagedExecutable(join(directory, 'aria2c.exe'))).toBe(true)
     expect(isStagedExecutable(join(directory, 'gltfpack.exe'))).toBe(true)
@@ -662,7 +621,6 @@ describe('staging the whole payload', () => {
     const warn = vi.fn()
     const { directory, manifest } = await stageNativeTools({
       buildRoot,
-      xiaoqiuSource: xiaoqiuSource(),
       cacheRoot: workspace('payload-cache2-'),
       ...mockHqdfmHooks,
       warn,
@@ -682,7 +640,6 @@ describe('staging the whole payload', () => {
     expect(manifest.tools.gltfpack).toBeUndefined()
     expect(() => statSync(join(directory, 'gltfpack.exe'))).toThrow()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('gltfpack is unavailable'))
-    expect(isStagedExecutable(join(directory, 'Xiaoqiu.exe'))).toBe(true)
   })
 
   it('omits kicad-open-poc from the manifest and directory when it cannot be acquired', async () => {
@@ -692,7 +649,6 @@ describe('staging the whole payload', () => {
     const warn = vi.fn()
     const { directory, manifest } = await stageNativeTools({
       buildRoot,
-      xiaoqiuSource: xiaoqiuSource(),
       cacheRoot: workspace('payload-kicad-cache-'),
       ...mockHqdfmHooks,
       warn,
@@ -715,7 +671,6 @@ describe('staging the whole payload', () => {
     expect(manifest.tools.kicadOpenPoc).toBeUndefined()
     expect(() => statSync(join(directory, 'kicad-open-poc.exe'))).toThrow()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('kicad-open-poc is unavailable'))
-    expect(isStagedExecutable(join(directory, 'Xiaoqiu.exe'))).toBe(true)
     expect(isStagedExecutable(join(directory, '7za.exe'))).toBe(true)
     expect(isStagedExecutable(join(directory, 'aria2c.exe'))).toBe(true)
   })
@@ -725,7 +680,6 @@ describe('staging the whole payload', () => {
     const warn = vi.fn()
     const { directory, manifest } = await stageNativeTools({
       buildRoot,
-      xiaoqiuSource: xiaoqiuSource(),
       cacheRoot: workspace('payload-cache3-'),
       ...mockHqdfmHooks,
       warn,
@@ -752,7 +706,6 @@ describe('staging the whole payload', () => {
     const buildRoot = workspace('payload-7z-missing-')
     await expect(stageNativeTools({
       buildRoot,
-      xiaoqiuSource: xiaoqiuSource(),
       cacheRoot: workspace('payload-cache5-'),
       ensureSevenZip: async () => undefined,
     })).rejects.toThrow(/7za\.exe cannot be staged/u)
@@ -762,7 +715,6 @@ describe('staging the whole payload', () => {
     const buildRoot = workspace('payload-aria2-missing-')
     await expect(stageNativeTools({
       buildRoot,
-      xiaoqiuSource: xiaoqiuSource(),
       cacheRoot: workspace('payload-cache6-'),
       ensureSevenZip: async () => join(workspace('payload-7z6-'), '7z2606-extra.7z'),
       stageSevenZip: async ({ destination }) => {
@@ -773,14 +725,14 @@ describe('staging the whole payload', () => {
     })).rejects.toThrow(/aria2c\.exe cannot be staged/u)
   })
 
-  it('fails the payload when the required tool cannot be staged', async () => {
+  it('fails the payload when a required tool cannot be staged', async () => {
     const buildRoot = workspace('payload-required-')
     await expect(stageNativeTools({
       buildRoot,
-      xiaoqiuSource: workspace('xq-absent-'),
       cacheRoot: workspace('payload-cache4-'),
-      ensureArchive: async () => undefined,
-    })).rejects.toThrow(/no Xiaoqiu build/u)
+      ensureSevenZip: async () => join(workspace('payload-7z4-'), '7z2606-extra.7z'),
+      stageSevenZip: async () => false,
+    })).rejects.toThrow(/7-Zip archive contained no usable/u)
     // The half-staged directory is not left behind as if it were a payload.
     expect(() => statSync(join(nativeToolsTargetDirectory(buildRoot), 'manifest.json'))).toThrow()
   })
@@ -791,7 +743,6 @@ describe('payload validation', () => {
     platform: 'win32',
     architecture: 'x64',
     tools: {
-      xiaoqiu: { available: true as const, executable: 'Xiaoqiu.exe', version: '0.7.29' },
       '7za': { available: true as const, executable: '7za.exe', version: '26.06' },
       aria2: { available: true as const, executable: 'aria2c.exe', version: '1.37.0' },
       hqdfm: { available: true as const, executable: HQDFM_EXECUTABLE, directory: 'hqdfm', version: HQDFM_VERSION },
@@ -800,7 +751,6 @@ describe('payload validation', () => {
 
   it('accepts a directory that matches its manifest', () => {
     const directory = resetDirectory(workspace('validate-'))
-    writeFileSync(join(directory, 'Xiaoqiu.exe'), fakeExecutable())
     writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
     writeFileSync(join(directory, 'aria2c.exe'), fakeExecutable('aria2'))
     writeFakeHqdfm(join(directory, 'hqdfm'))
@@ -812,25 +762,23 @@ describe('payload validation', () => {
     const directory = resetDirectory(workspace('validate-missing-'))
     writeFakeHqdfm(join(directory, 'hqdfm'))
     writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest))
-    expect(() => { validateStagedNativeTools(directory, manifest) }).toThrow(/missing or unusable/u)
+    expect(() => { validateStagedNativeTools(directory, manifest) }).toThrow(/advertises 7za but 7za\.exe is unusable/u)
   })
 
   it('rejects a downloader the manifest promises but the directory lacks', () => {
     const directory = resetDirectory(workspace('validate-no-aria2-'))
-    writeFileSync(join(directory, 'Xiaoqiu.exe'), fakeExecutable())
     writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
     writeFakeHqdfm(join(directory, 'hqdfm'))
     writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest))
     expect(() => { validateStagedNativeTools(directory, manifest) }).toThrow(/advertises aria2 but aria2c\.exe is unusable/u)
     // A staged downloader with no manifest entry is just as wrong, the other way.
     writeFileSync(join(directory, 'aria2c.exe'), fakeExecutable('aria2'))
-    const withoutAria2 = { ...manifest, tools: { xiaoqiu: manifest.tools.xiaoqiu, '7za': manifest.tools['7za'] } }
+    const withoutAria2 = { ...manifest, tools: { '7za': manifest.tools['7za'] } }
     expect(() => { validateStagedNativeTools(directory, withoutAria2) }).toThrow(/aria2c\.exe is staged but not in the manifest/u)
   })
 
   it('rejects a manifest that advertises an unusable gltfpack', () => {
     const directory = resetDirectory(workspace('validate-advertised-'))
-    writeFileSync(join(directory, 'Xiaoqiu.exe'), fakeExecutable())
     writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
     writeFileSync(join(directory, 'aria2c.exe'), fakeExecutable('aria2'))
     writeFileSync(join(directory, 'manifest.json'), '{}')
@@ -841,7 +789,6 @@ describe('payload validation', () => {
 
   it('rejects an executable the manifest does not mention', () => {
     const directory = resetDirectory(workspace('validate-unlisted-'))
-    writeFileSync(join(directory, 'Xiaoqiu.exe'), fakeExecutable())
     writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
     writeFileSync(join(directory, 'aria2c.exe'), fakeExecutable('aria2'))
     writeFileSync(join(directory, 'gltfpack.exe'), fakeExecutable('gltfpack'))
@@ -852,7 +799,6 @@ describe('payload validation', () => {
 
   it('validates kicad-open-poc only when the manifest advertises it', () => {
     const directory = resetDirectory(workspace('validate-kicad-'))
-    writeFileSync(join(directory, 'Xiaoqiu.exe'), fakeExecutable())
     writeFileSync(join(directory, '7za.exe'), fakeExecutable('7za'))
     writeFileSync(join(directory, 'aria2c.exe'), fakeExecutable('aria2'))
     writeFileSync(join(directory, 'manifest.json'), '{}')
@@ -874,7 +820,7 @@ describe('payload validation', () => {
 
   it('rejects a missing or incomplete staged HQDFM application', () => {
     const directory = resetDirectory(workspace('validate-hqdfm-'))
-    for (const file of ['Xiaoqiu.exe', '7za.exe', 'aria2c.exe']) writeFileSync(join(directory, file), fakeExecutable('x'))
+    for (const file of ['7za.exe', 'aria2c.exe']) writeFileSync(join(directory, file), fakeExecutable('x'))
     expect(() => { validateStagedNativeTools(directory, manifest) }).toThrow(/hqdfm/u)
     writeFakeHqdfm(join(directory, 'hqdfm'))
     rmSync(join(directory, 'hqdfm', 'platforms', 'qwindows.dll'))
