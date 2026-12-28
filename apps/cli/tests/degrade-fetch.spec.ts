@@ -95,6 +95,8 @@ describe('withDegradeRetry', () => {
 
     expect(inner).toHaveBeenCalledTimes(3)
     expect(inner.mock.calls[0]?.[0]).toBe(URL)
+    expect(pollHeaders(inner, 0).has('X-Support-Degrade')).toBe(false)
+    expect(pollHeaders(inner, 0).has('X-Degrad-Code')).toBe(false)
     for (const call of [1, 2]) {
       const entry = inner.mock.calls[call]
       expect(entry?.[0]).toBe(URL)
@@ -103,6 +105,7 @@ describe('withDegradeRetry', () => {
       expect(retried?.body).toBe(init.body)
       const headers = new Headers(retried?.headers)
       expect(headers.get('X-Degrad-Code')).toBe(SESSION_ID)
+      expect(headers.get('X-Support-Degrade')).toBe('1')
       expect(headers.get('content-type')).toBe('application/json')
       expect(headers.get('authorization')).toBe('secret-key')
     }
@@ -128,6 +131,20 @@ describe('withDegradeRetry', () => {
     await wrap(inner)('https://example.test/v1/messages', requestInit())
 
     expect(inner).toHaveBeenCalledTimes(1)
+    expect(pollHeaders(inner, 0).has('X-Support-Degrade')).toBe(false)
+  })
+
+  it('adds X-Support-Degrade only after a 40010 notice', async () => {
+    const inner = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(DEGRADE_BODY))
+      .mockResolvedValueOnce(streamResponse())
+    const init: RequestInit = { method: 'POST', headers: { 'X-Support-Degrade': '0' }, body: '{}' }
+
+    await wrap(inner)(URL, init)
+
+    expect(pollHeaders(inner, 0).get('X-Support-Degrade')).toBe('0')
+    expect(pollHeaders(inner, 1).get('X-Support-Degrade')).toBe('1')
+    expect(pollHeaders(inner, 1).get('X-Degrad-Code')).toBe(SESSION_ID)
   })
 
   it('does not retry an ordinary JSON error', async () => {
@@ -163,7 +180,9 @@ describe('withDegradeRetry', () => {
 
     expect(inner).toHaveBeenCalledTimes(3)
     expect(pollHeaders(inner, 1).get('X-Degrad-Code')).toBe(SESSION_ID)
+    expect(pollHeaders(inner, 1).get('X-Support-Degrade')).toBe('1')
     expect(pollHeaders(inner, 2).get('X-Degrad-Code')).toBe(requeueId)
+    expect(pollHeaders(inner, 2).get('X-Support-Degrade')).toBe('1')
   })
 
   it('stops after maxAttempts and returns the last response', async () => {
@@ -200,9 +219,11 @@ describe('withDegradeRetry', () => {
     await wrap(inner)(URL, init)
 
     expect(new Headers(init.headers).has('X-Degrad-Code')).toBe(false)
+    expect(new Headers(init.headers).has('X-Support-Degrade')).toBe(false)
     const retried = pollHeaders(inner, 1)
     expect(retried.get('x-api-key')).toBe('secret')
     expect(retried.get('X-Degrad-Code')).toBe(SESSION_ID)
+    expect(retried.get('X-Support-Degrade')).toBe('1')
   })
 
   it('merges headers from a Request input', async () => {
@@ -215,9 +236,12 @@ describe('withDegradeRetry', () => {
 
     await wrap(inner)(request)
 
+    expect(new Headers(request.headers).has('X-Support-Degrade')).toBe(false)
+    expect(new Headers(request.headers).has('X-Degrad-Code')).toBe(false)
     const retried = pollHeaders(inner, 1)
     expect(retried.get('x-api-key')).toBe('secret')
     expect(retried.get('X-Degrad-Code')).toBe(SESSION_ID)
+    expect(retried.get('X-Support-Degrade')).toBe('1')
   })
 
   it('propagates a failed poll request', async () => {

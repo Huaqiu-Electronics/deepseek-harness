@@ -4,8 +4,9 @@
  * All model requests reach `globalThis.fetch`, including the pi-ai provider
  * stack, so one wrapper covers every provider and endpoint. A queued fallback
  * answers with `code: "40010"` and a session id; re-sending the identical
- * request with `X-Degrad-Code: <sessionId>` polls that task until the gateway
- * returns the normal model response, which is handed back unmodified.
+ * request with `X-Degrad-Code: <sessionId>` and `X-Support-Degrade: 1` polls
+ * that task until the gateway returns the normal model response, which is
+ * handed back unmodified.
  *
  * @module @deepseek-ai/dsh/degrade-fetch
  */
@@ -99,6 +100,7 @@ export function withDegradeRetry(inner: typeof fetch, options: DegradePollOption
 
     let currentSessionId = sessionId
     headers.set('X-Degrad-Code', currentSessionId)
+    headers.set('X-Support-Degrade', '1')
 
     let last = response
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
