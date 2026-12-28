@@ -85,13 +85,13 @@ export const ARIA2_ENTRY = `aria2-${ARIA2_VERSION}-win-64bit-build1/aria2c.exe`
 export const ARIA2_EXECUTABLE = 'aria2c.exe'
 
 /** Pinned HQDFM Lite release bundled as the built-in DFM component (Windows x64 only). */
-export const HQDFM_VERSION = '0.0.1'
+export const HQDFM_VERSION = '0.0.2'
 /** Release archive name published by HQDFM. */
 export const HQDFM_ARCHIVE = 'HQDFM.zip'
 /** Pinned download; no other version or mirror is substituted. */
 export const HQDFM_URL = `https://github.com/Huaqiu-Electronics/HQDFM/releases/download/${HQDFM_VERSION}/${HQDFM_ARCHIVE}`
 /** SHA-256 of {@link HQDFM_URL}; an archive that does not match is never used. */
-export const HQDFM_SHA256 = '0772c215c6612b9b9520af24514f1928cc655cda59450e18cb36266705fa749a'
+export const HQDFM_SHA256 = 'f488f1633636aab2b56f03a7aca5ae17c0161150d7af977c91bd9180b0786066'
 /** Main executable inside the HQDFM application directory. */
 export const HQDFM_EXECUTABLE = 'HQDFM-Lite.exe'
 /** Subdirectory of the native-tools target tree holding the complete Qt application. */
