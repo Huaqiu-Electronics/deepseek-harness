@@ -18,12 +18,6 @@ export interface NativeToolsManifest {
   readonly tools: Record<string, NativeToolManifestEntry>
 }
 
-/** Result of staging one tool. */
-export interface StagedTool {
-  readonly executable: string
-  readonly version: string
-}
-
 export declare const NATIVE_TOOLS_PLATFORM: 'win32'
 export declare const NATIVE_TOOLS_ARCHITECTURE: 'x64'
 export declare const GLTFPACK_VERSION: string
@@ -78,14 +72,6 @@ export declare function fileDigest(path: string): string
 export declare function isPinnedArchive(path: string, sha256?: string): boolean
 export declare function resetDirectory(directory: string): string
 export declare function isStagedExecutable(path: string): boolean
-export declare function packageVersion(packageFile: string): string
-
-export declare function stageXiaoqiu(options: {
-  readonly sourceDirectory: string
-  readonly destination: string
-  readonly run?: (directory: string) => void
-}): StagedTool
-
 export declare function ensurePinnedArchive(options: {
   readonly path: string
   readonly label: string
@@ -167,11 +153,9 @@ export declare function validateStagedNativeTools(directory: string, manifest: N
 
 export declare function stageNativeTools(options: {
   readonly buildRoot: string
-  readonly xiaoqiuSource: string
   readonly cacheRoot: string
   readonly environment?: NodeJS.ProcessEnv
   readonly warn?: (message: string) => void
-  readonly stageXiaoqiu?: (options: { readonly sourceDirectory: string, readonly destination: string }) => StagedTool
   readonly ensureArchive?: (options: {
     readonly cacheRoot: string
     readonly warn: (message: string) => void
