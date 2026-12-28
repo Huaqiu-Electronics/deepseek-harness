@@ -17,6 +17,10 @@ export function desktopRuntimeFileExclusion(
     return 'package-manager metadata'
   }
   const file = parts.at(-1)!
+  // electron-builder's app-file walker never copies these VCS/OS placeholder files into the
+  // assembled application, so sealing them into the runtime inventory would make the packaged
+  // archive differ from its descriptor even though every real runtime file arrived intact.
+  if (file === '.gitkeep' || file === '.DS_Store') return 'VCS or operating-system placeholder'
   if (/\.(?:[cm]?[jt]s|css)\.map$/u.test(file)) return 'source map'
   if (/\.d\.[cm]?ts$/u.test(file)) return 'TypeScript declaration'
   if (/\.tsbuildinfo$/u.test(file)) return 'TypeScript build cache'

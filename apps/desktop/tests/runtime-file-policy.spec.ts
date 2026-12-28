@@ -31,6 +31,7 @@ it('omits development artifacts while preserving executable modules, assets and 
     '@mixmark-io/domino/.yarn/versions/release.yml',
     '@deepseek-ai/libreoffice-kit-wasm/assets/soffice.data',
     '@deepseek-ai/libreoffice-kit-darwin-arm64/bin/libreoffice-kit',
+    '@electron/get/node_modules/undici/lib/llhttp/.gitkeep', 'example/.DS_Store',
     '.modules.yaml', '.pnpm-workspace-state-v1.json', '.bin/tool', '.pnpm/cache',
   ]
   const retained = [
@@ -82,6 +83,9 @@ it('applies package-specific rules inside scoped and nested dependency container
   expect(desktopRuntimeFileExclusion('outer\\node_modules\\node-pty\\prebuilds\\win32-arm64\\conpty.node', windows, 'win32-x64')).toBeDefined()
   expect(desktopRuntimeFileExclusion('outer/node_modules/unrelated/test/data.html', windows, 'win32-x64')).toBeUndefined()
   expect(desktopRuntimeFileExclusion('outer/fs-ext/build/Release/fs_ext.lib', windows, 'win32-x64')).toBeUndefined()
+  // electron-builder omits these placeholders from every FileSet, so they cannot be part of the sealed runtime.
+  expect(desktopRuntimeFileExclusion('@electron/get/node_modules/undici/lib/llhttp/.gitkeep', windows, 'win32-x64')).toBeDefined()
+  expect(desktopRuntimeFileExclusion('example/.DS_Store', windows, 'win32-x64')).toBeDefined()
 })
 
 it('retains native prebuilds for the selected macOS architecture', () => {
