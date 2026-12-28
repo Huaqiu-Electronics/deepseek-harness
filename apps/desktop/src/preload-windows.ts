@@ -25,7 +25,7 @@ export function syncWindowsAppearance(): void {
     // buttons drawn over it.
     const menu = isToolchainSetupUrl(window.location.href) ? { update: (): void => {}, dispose: (): void => {} } : installWindowsMenu()
     const probe = document.createElement('span')
-    probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;background-color:var(--dsw-specific-sidebar-fill);color:var(--dsw-alias-label-primary)'
+    probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;color:var(--dsw-alias-label-primary)'
     document.body.append(probe)
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 1
@@ -40,9 +40,10 @@ export function syncWindowsAppearance(): void {
     }
     let previous = ''
     const send = (): void => {
-      const style = getComputedStyle(probe)
-      const color = nativeColor(style.backgroundColor)
-      const symbolColor = nativeColor(style.color)
+      // Themes may paint the caption strip transparent over a gradient or image;
+      // a solid sidebar-fill overlay then draws a mismatched block behind the buttons.
+      const color = 'rgba(0, 0, 0, 0)'
+      const symbolColor = nativeColor(getComputedStyle(probe).color)
       const values = [root.lang, color, symbolColor]
       const current = JSON.stringify(values)
       if (current === previous) return

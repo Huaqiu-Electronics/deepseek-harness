@@ -318,7 +318,8 @@ function createWindow(preload: string, show = false, primary = false, subframePr
     ...(primary ? { title: DESKTOP_PRODUCT_NAME } : {}),
     ...(process.platform === 'win32' && primary ? {
       titleBarStyle: 'hidden' as const,
-      titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT, color: chromeFallbackFill(),
+      // Transparent caption overlay lets the document's caption surface show through.
+      titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT, color: '#00000000',
         symbolColor: nativeTheme.shouldUseDarkColors ? '#f9fafb' : '#0f1115' },
     } : {}),
     // hiddenInset places traffic lights inside the sidebar; sidebar vibrancy
