@@ -265,6 +265,7 @@ napi_value BuildHostInfo(napi_env env, const host::HostWindow* host,
   SetInt(env, clientSize, "height", client.bottom - client.top);
   napi_set_named_property(env, info, "clientSize", clientSize);
   SetBool(env, info, "visible", ::IsWindowVisible(host->hwnd) != FALSE);
+  SetBool(env, info, "zOrderSuspended", host->zOrderSuspended);
   return info;
 }
 
@@ -548,6 +549,43 @@ napi_value Raise(napi_env env, napi_callback_info info) {
   return result;
 }
 
+// setZOrderSuspended(hostHwnd: string, suspended: boolean) ->
+//   { hostHwnd, suspended, zOrderChanged }
+napi_value SetZOrderSuspended(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2] = {nullptr, nullptr};
+  if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok ||
+      argc < 2) {
+    return Throw(env, "setZOrderSuspended(hostHwnd, suspended) requires 2 arguments");
+  }
+
+  host::PruneDeadHosts();
+
+  HWND hostHwnd = nullptr;
+  std::string error;
+  if (!ParseHwndArg(env, argv[0], &hostHwnd, &error)) {
+    return Throw(env, "setZOrderSuspended: " + error);
+  }
+  bool suspended = false;
+  if (napi_get_value_bool(env, argv[1], &suspended) != napi_ok) {
+    return Throw(env, "setZOrderSuspended: suspended must be a boolean");
+  }
+  host::HostWindow* hostWindow = host::Find(hostHwnd);
+  if (hostWindow == nullptr) {
+    return Throw(env, "setZOrderSuspended: unknown or destroyed host " +
+                          w32::FormatHwnd(hostHwnd));
+  }
+
+  const bool zOrderChanged = suspended
+                                 ? host::SuspendHostZOrder(hostWindow)
+                                 : host::RestoreHostZOrder(hostWindow);
+  napi_value result = MakeObject(env);
+  SetString(env, result, "hostHwnd", w32::FormatHwnd(hostWindow->hwnd));
+  SetBool(env, result, "suspended", hostWindow->zOrderSuspended);
+  SetBool(env, result, "zOrderChanged", zOrderChanged);
+  return result;
+}
+
 // hitTest(hostHwnd: string) -> { hwnd, className, isChild, isHost, * }
 napi_value HitTest(napi_env env, napi_callback_info info) {
   size_t argc = 1;
@@ -785,6 +823,8 @@ napi_value Init(napi_env env, napi_value exports) {
        nullptr},
       {"focus", nullptr, Focus, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"raise", nullptr, Raise, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"setZOrderSuspended", nullptr, SetZOrderSuspended, nullptr, nullptr, nullptr,
+       napi_default, nullptr},
       {"hitTest", nullptr, HitTest, nullptr, nullptr, nullptr, napi_default,
        nullptr},
       {"getInfo", nullptr, GetInfo, nullptr, nullptr, nullptr, napi_default,

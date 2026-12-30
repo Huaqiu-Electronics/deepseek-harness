@@ -33,6 +33,7 @@ export interface NativeHostInfo {
   bounds: NativeRect
   clientSize: { width: number; height: number }
   visible: boolean
+  zOrderSuspended?: boolean
   childHwnd: string | null
   childClientSize?: { width: number; height: number }
 }
@@ -52,6 +53,12 @@ export interface RaiseResult {
   above: string
 }
 
+export interface ZOrderSuspensionResult {
+  hostHwnd: string
+  suspended: boolean
+  zOrderChanged: boolean
+}
+
 export interface HitTestResult {
   hwnd: string
   className: string
@@ -69,6 +76,8 @@ export interface Win32HostApi {
   findChild(hostHwnd: string): { hwnd: string } | null
   setVisible(hostHwnd: string, visible: boolean): { hostHwnd: string; visible: boolean }
   raise(hostHwnd: string): RaiseResult
+  /** Hide the host (or restore it) while a DOM overlay is active; a WS_CHILD paints above its parent's DOM regardless of z-order. */
+  setZOrderSuspended(hostHwnd: string, suspended: boolean): ZOrderSuspensionResult
   hitTest(hostHwnd: string): HitTestResult
   getInfo(hostHwnd: string): NativeHostInfo
   destroy(hostHwnd: string): void
@@ -86,6 +95,8 @@ interface RawAddon {
   findChild(hostHwnd: string): { hwnd: string } | null
   setVisible(hostHwnd: string, visible: boolean): { hostHwnd: string; visible: boolean }
   raise(hostHwnd: string): RaiseResult
+  /** Hide the host (or restore it) while a DOM overlay is active; a WS_CHILD paints above its parent's DOM regardless of z-order. */
+  setZOrderSuspended(hostHwnd: string, suspended: boolean): ZOrderSuspensionResult
   hitTest(hostHwnd: string): HitTestResult
   getInfo(hostHwnd: string): NativeHostInfo
   destroy(hostHwnd: string): boolean
@@ -135,6 +146,7 @@ export function loadWin32Host(addonPath: string): Win32HostApi {
     findChild: hostHwnd => native.findChild(assertHwnd(hostHwnd, 'hostHwnd')),
     setVisible: (hostHwnd, visible) => native.setVisible(assertHwnd(hostHwnd, 'hostHwnd'), visible),
     raise: hostHwnd => native.raise(assertHwnd(hostHwnd, 'hostHwnd')),
+    setZOrderSuspended: (hostHwnd, suspended) => native.setZOrderSuspended(assertHwnd(hostHwnd, 'hostHwnd'), suspended),
     hitTest: hostHwnd => native.hitTest(assertHwnd(hostHwnd, 'hostHwnd')),
     getInfo: hostHwnd => native.getInfo(assertHwnd(hostHwnd, 'hostHwnd')),
     destroy: (hostHwnd) => { native.destroy(assertHwnd(hostHwnd, 'hostHwnd')) },

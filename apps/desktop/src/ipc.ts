@@ -34,6 +34,7 @@ export const DESKTOP_IPC = {
   dfmOpenGerber: 'dsh-desktop:dfm-open-gerber',
   dfmBounds: 'dsh-desktop:dfm-bounds',
   dfmVisible: 'dsh-desktop:dfm-visible',
+  dfmOverlay: 'dsh-desktop:dfm-overlay',
   dfmStop: 'dsh-desktop:dfm-stop',
   dfmStatus: 'dsh-desktop:dfm-status',
   dfmState: 'dsh-desktop:dfm-state',

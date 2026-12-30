@@ -31,6 +31,13 @@ struct HostWindow {
   // calls (WM_SIZE fires a lot while dragging a window edge).
   int childWidth = 0;
   int childHeight = 0;
+  // True while a DOM overlay (settings dialog, menu, tooltip) must paint above
+  // the embedded application. Suppresses every automatic RaiseToTop path and
+  // hides the host HWND, because a WS_CHILD always paints over its parent's
+  // client area (where Chromium composites the DOM) regardless of z-order.
+  bool zOrderSuspended = false;
+  // Visibility requested by the DFM tab; applied on restore after suspension.
+  bool desiredVisible = true;
 };
 
 // Registers the dedicated window class exactly once. Returns false and fills
@@ -62,7 +69,8 @@ void UnregisterChild(HostWindow* host);
 
 void SetVisible(HostWindow* host, bool visible);
 
-// Puts the host on top of its sibling z-order.
+// Puts the host on top of its sibling z-order. No-op while z-order is suspended
+// so a DOM overlay can paint and receive clicks above the embedded application.
 //
 // Chromium creates its web-content window (Chrome_RenderWidgetHostHWND) *after*
 // the host and re-creates it on activation, navigation and tab changes, which
@@ -71,6 +79,17 @@ void SetVisible(HostWindow* host, bool visible);
 // z-order -- every mouse event aimed at the workspace is delivered to the web
 // content instead of the native child. Re-asserting the z-order fixes both.
 bool RaiseToTop(HostWindow* host);
+
+// Hides the host window and suspends automatic raising until RestoreHostZOrder
+// is called. Used while a DOM overlay covers the embedded area: Chromium paints
+// the DOM onto the parent HWND's client area, and a WS_CHILD window always
+// paints above its parent regardless of sibling z-order, so lowering alone
+// cannot make a dialog visible or clickable.
+bool SuspendHostZOrder(HostWindow* host);
+
+// Clears the suspension, restores the requested visibility and re-asserts the
+// host above the web-content window.
+bool RestoreHostZOrder(HostWindow* host);
 
 // The window under the centre of the host client area, resolved exactly the way
 // Windows resolves a click. Used to prove that input aimed at the workspace
