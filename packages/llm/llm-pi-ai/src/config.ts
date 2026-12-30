@@ -42,6 +42,7 @@ import type {
   RouteCatalog,
 } from './catalog.ts'
 import { buildProvider, supportedProtocols } from './provider.ts'
+import { CHATGPT_PLAN_PROVIDER_ID } from './chatgpt-plan-shared.ts'
 
 /** Default maximum idle interval while an adapter stream read is outstanding. */
 export const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 300_000
@@ -450,6 +451,11 @@ export function resolveProfiles(
   for (const [provider, source] of entries) {
     rejectRemovedFields(provider, source)
     if (provider.length === 0) throw new Error('llm-pi-ai: provider names must be non-empty')
+    if (provider === CHATGPT_PLAN_PROVIDER_ID) {
+      throw new Error(
+        `llm-pi-ai: provider "${provider}" is the dedicated ChatGPT plan route and cannot be configured as a provider profile`,
+      )
+    }
     if (source.baseURL !== undefined && source.baseURL.length === 0) {
       throw new Error(`llm-pi-ai: provider "${provider}" has an empty baseURL`)
     }

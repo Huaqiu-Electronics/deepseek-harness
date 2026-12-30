@@ -67,6 +67,10 @@ import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 import { PiAiAdapter } from './adapter.ts'
 import { authContextFrom, credentialStoreFrom } from './auth.ts'
 import { catalogProvider, catalogProviderIds } from './catalog.ts'
+import { ChatgptPlanAdapter } from './chatgpt-plan-adapter.ts'
+import { CHATGPT_PLAN_PROVIDER_ID } from './chatgpt-plan-shared.ts'
+import { ChatgptPlanService } from './chatgpt-plan-service.ts'
+import type { ChatgptPlanCapability } from './chatgpt-plan-service.ts'
 import { assertServiceable, Config, resolveProfiles } from './config.ts'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 import { discoverModels } from './discovery.ts'
@@ -78,6 +82,18 @@ import type { PiAiRequestHeaderContext } from './types.ts'
 export { PiAiAdapter } from './adapter.ts'
 export type { PiAiAdapterOptions } from './adapter.ts'
 export type { PiAiRequestHeaderContext } from './types.ts'
+export { ChatgptPlanAdapter } from './chatgpt-plan-adapter.ts'
+export type { ChatgptPlanAdapterOptions } from './chatgpt-plan-adapter.ts'
+export { ChatgptPlanService } from './chatgpt-plan-service.ts'
+export type {
+  ChatgptPlanAccountState,
+  ChatgptPlanAccountStatus,
+  ChatgptPlanCapability,
+  ChatgptPlanOverallState,
+  ChatgptPlanPendingStatus,
+  ChatgptPlanStatus,
+  StartSignInOptions,
+} from './chatgpt-plan-service.ts'
 export { Config } from './config.ts'
 export type {
   Options,
@@ -97,6 +113,13 @@ export const name = 'llm-pi-ai'
 export const inject = ['llm']
 
 declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /**
+     * Host-owned ChatGPT plan capability exposed to presentation plugins.
+     * Never carries tokens, authorization URLs, or callback secrets.
+     */
+    chatgptPlan: ChatgptPlanCapability
+  }
   interface Events {
     /**
      * Prepare headers for one pi-ai inference call, excluding model discovery.
@@ -253,6 +276,69 @@ export function apply(ctx: Context, config: Config): void {
       )
     },
   })
+  // Dedicated ChatGPT plan route: a separate, opt-in provider that never shares
+  // the configured profiles' collection, credential resolution, or endpoint.
+  // The provider is published only while a saved plan registration holds
+  // credentials, so a user who never selects ChatGPT — or who signs every
+  // account out — sees the stock route set.
+  const chatgptPlan = new ChatgptPlanService({
+    credentials: () => ctx.get('credentials'),
+    onModelsUpdated: () => { void syncPlanRoute() },
+    warn: (message) => { ctx.logger.warn(message) },
+  })
+  ctx.provide('chatgptPlan', chatgptPlan)
+  const chatgptPlanAdapter = new ChatgptPlanAdapter({
+    service: chatgptPlan,
+    resolveAttachments: () => ctx.get('attachments'),
+    resolveImageAccess: (attachments, ref) => resolveImageAttachmentAccess(
+      attachments,
+      hostPath => ctx.get('fs')?.processPathFromHostPath(hostPath),
+      ref,
+    ),
+    onReplayDegrade: ({ provider, model, reason }) => {
+      ctx.logger.warn(
+        `llm-pi-ai: unusable replay state on assistant history for route "${provider}/${model}";`
+        + ` sending that message as provider-neutral content (${reason})`,
+      )
+    },
+  })
+  let planRegistration: AdapterRegistrationHandle | undefined
+  let planSyncQueue: Promise<void> = Promise.resolve()
+  let planReleased = false
+  ctx.effect(() => async () => {
+    planReleased = true
+    planRegistration?.()
+    planRegistration = undefined
+    await chatgptPlan.dispose()
+  })
+  /** Publish the plan route on first opt-in (and refresh its model list on later changes). */
+  function syncPlanRoute(): Promise<void> {
+    const run = planSyncQueue.then(async () => {
+      if (planReleased) return
+      let status: Awaited<ReturnType<ChatgptPlanService['getStatus']>>
+      try {
+        status = await chatgptPlan.getStatus()
+      } catch {
+        return
+      }
+      // Tokens present covers connected, plan-disabled, limit-paused, and
+      // reauth-required registrations; a fully signed-out profile publishes
+      // nothing, exactly like one that never opted in.
+      const published = status.available && status.accounts.some(account => account.tokensPresent)
+      if (planRegistration === undefined) {
+        if (!published) return
+        planRegistration = ctx.llm.registerAdapter([CHATGPT_PLAN_PROVIDER_ID], chatgptPlanAdapter)
+      } else {
+        // A user who signs every account out returns to the stock route set.
+        planRegistration.replace(published ? [CHATGPT_PLAN_PROVIDER_ID] : [])
+      }
+      if (published) ctx.emit('llm/models-updated', CHATGPT_PLAN_PROVIDER_ID)
+    })
+    planSyncQueue = run.then(() => undefined, () => undefined)
+    return run
+  }
+  void syncPlanRoute()
+
   // Independent of the route set: signing in is what makes a route worth
   // adding, so the flows are offered before any profile names their provider.
   // Scoped to the authorization seam rather than injected outright, because a

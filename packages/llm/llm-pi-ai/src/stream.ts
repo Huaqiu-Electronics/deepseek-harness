@@ -174,6 +174,8 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number)
  * @param callerSignal - caller cancellation state; an aborted caller makes any
  *   in-band terminal error an aborted finish.
  * @param requestedModel - request model identity recorded for durable replay.
+ * @param mapErrorMessage - optional route-owned terminal error mapping; receives
+ *   the terminal error message and caller signal and returns the finish reason.
  * @returns the harness chunks, ending with `usage` then `finish`; throws
  *   `LlmError` (`STREAM_CLOSED`) if the source ends without a terminal event, or
  *   `MALFORMED_RESPONSE` when completed tool arguments are invalid. Length-limited
@@ -184,6 +186,10 @@ export async function* toStreamChunks(
   contextWindow?: number,
   callerSignal?: AbortSignal,
   requestedModel?: string,
+  mapErrorMessage?: (
+    message: AssistantMessage,
+    signal?: AbortSignal,
+  ) => FinishReason | Promise<FinishReason>,
 ): AsyncGenerator<StreamChunk> {
   // pi-ai contentIndex ↔ our block index map 1:1 (both count blocks from 0
   // in stream order), but we track ids per index for tool calls.
@@ -261,18 +267,21 @@ export async function* toStreamChunks(
           replayState: toPiReplayState(event.message, requestedModel),
         }
         return
-      case 'error':
+      case 'error': {
         // In-stream error delivery (pi-ai's style) → error finish chunk
         // (the harness's other sanctioned error path besides throwing).
         yield { type: 'usage', usage: mapUsage(event.error.usage) }
+        const message: AssistantMessage = callerSignal?.aborted
+          ? { ...event.error, stopReason: 'aborted' }
+          : event.error
         yield {
           type: 'finish',
-          reason: mapStopReason(
-            callerSignal?.aborted ? { ...event.error, stopReason: 'aborted' } : event.error,
-            contextWindow,
-          ),
+          reason: mapErrorMessage === undefined
+            ? mapStopReason(message, contextWindow)
+            : await mapErrorMessage(message, callerSignal),
         }
         return
+      }
       // no default: AssistantMessageEvent is pi-ai's closed union; a new
       // event type should fail compilation here via tsc's exhaustiveness
       // when one is added (switch covers all current variants).
