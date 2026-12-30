@@ -29,6 +29,14 @@ export interface DfmBounds {
   readonly devicePixelRatio: number
 }
 
+/** Rectangle of a visible DOM overlay that must paint above the embedded HQDFM window. */
+export interface DfmOverlayRect {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
 /** Location of the bundled HQDFM executable and its application working directory. */
 export interface DfmExecutableLocation {
   readonly executablePath: string
@@ -150,6 +158,18 @@ function validBounds(bounds: DfmBounds): boolean {
   return values.every(value => typeof value === 'number' && Number.isFinite(value)) && bounds.width > 0 && bounds.height > 0
 }
 
+function validOverlayRect(rect: unknown): rect is DfmOverlayRect {
+  if (rect === null || typeof rect !== 'object') return false
+  const candidate = rect as Record<string, unknown>
+  const values = [candidate.x, candidate.y, candidate.width, candidate.height]
+  if (!values.every(value => typeof value === 'number' && Number.isFinite(value))) return false
+  return (candidate.width as number) > 0 && (candidate.height as number) > 0
+}
+
+function overlaps(a: DfmOverlayRect, b: DfmBounds): boolean {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
+}
+
 export class DesktopDfmHost implements DfmHost {
   readonly #window: () => BrowserWindow | undefined
   readonly #onStatus: (status: DfmHostStatus) => void
@@ -166,6 +186,8 @@ export class DesktopDfmHost implements DfmHost {
   #childHwnd: string | undefined
   #bounds: DfmBounds | undefined
   #visible = false
+  #overlayRects: readonly DfmOverlayRect[] = []
+  #overlaySuspended = false
   #zOrderTimer: NodeJS.Timeout | undefined
   #gerberPath: string | undefined
   #session: DfmSessionReport | undefined
@@ -339,10 +361,21 @@ export class DesktopDfmHost implements DfmHost {
     this.#setHostVisible(visible)
   }
 
+  /**
+   * Hide the native host while a DOM overlay (settings dialog, menu, tooltip)
+   * overlaps the DFM area. The host is a WS_CHILD of the Electron window and
+   * always paints above its parent's DOM regardless of z-order, so it has to be
+   * hidden until the overlay is gone.
+   */
+  setOverlayRects(rects: readonly unknown[]): void {
+    this.#overlayRects = Array.isArray(rects) ? rects.filter(validOverlayRect) : []
+    this.#syncOverlaySuspension()
+  }
+
   /** Puts focus on the embedded window (called when the user clicks into the DFM area). */
   focus(): void {
     const native = this.#native
-    if (native === undefined || this.#hostHwnd === undefined || this.#childHwnd === undefined) return
+    if (this.#overlaySuspended || native === undefined || this.#hostHwnd === undefined || this.#childHwnd === undefined) return
     try { native.raise(this.#hostHwnd) } catch { /* host gone; next call prunes it */ }
   }
 
@@ -396,6 +429,7 @@ export class DesktopDfmHost implements DfmHost {
     try { this.#native?.shutdown() } catch { /* nothing useful left to do during teardown */ }
     this.#hostHwnd = undefined
     this.#childHwnd = undefined
+    this.#overlaySuspended = false
   }
 
   // -------------------------------------------------------------------------
@@ -632,6 +666,7 @@ export class DesktopDfmHost implements DfmHost {
     }
     this.#hostHwnd = undefined
     this.#childHwnd = undefined
+    this.#overlaySuspended = false
     this.#gerberPath = undefined
     this.#setState('idle')
     this.#emitStatus()
@@ -657,6 +692,7 @@ export class DesktopDfmHost implements DfmHost {
     }
     this.#hostHwnd = undefined
     this.#childHwnd = undefined
+    this.#overlaySuspended = false
     this.#gerberPath = undefined
     this.#setState('idle')
     this.#emitStatus()
@@ -677,7 +713,10 @@ export class DesktopDfmHost implements DfmHost {
     const parent = handleToHex(window.getNativeWindowHandle())
     const info = native.create(parent, { ...bounds })
     this.#hostHwnd = info.hostHwnd
+    // A fresh host is never suspended; re-apply the current overlay state below.
+    this.#overlaySuspended = false
     native.setVisible(info.hostHwnd, this.#visible)
+    this.#syncOverlaySuspension()
   }
 
   #applyBounds(): void {
@@ -689,6 +728,7 @@ export class DesktopDfmHost implements DfmHost {
     } catch {
       // A host that died behind our back is rebuilt on the next start.
     }
+    this.#syncOverlaySuspension()
   }
 
   #setHostVisible(visible: boolean): void {
@@ -699,7 +739,29 @@ export class DesktopDfmHost implements DfmHost {
     } catch {
       // host gone
     }
-    if (visible && this.#childHwnd !== undefined) {
+    this.#syncOverlaySuspension()
+    this.#updateZOrderGuard()
+  }
+
+  #shouldSuspend(): boolean {
+    const bounds = this.#bounds
+    if (!this.#visible || bounds === undefined) return false
+    return this.#overlayRects.some(rect => overlaps(rect, bounds))
+  }
+
+  #syncOverlaySuspension(): void {
+    const suspended = this.#shouldSuspend()
+    if (this.#overlaySuspended === suspended) return
+    this.#overlaySuspended = suspended
+    const native = this.#native
+    if (native !== undefined && this.#hostHwnd !== undefined) {
+      try { native.setZOrderSuspended(this.#hostHwnd, suspended) } catch { /* host gone */ }
+    }
+    this.#updateZOrderGuard()
+  }
+
+  #updateZOrderGuard(): void {
+    if (this.#visible && !this.#overlaySuspended && this.#childHwnd !== undefined) {
       this.#startZOrderGuard()
     } else {
       this.#stopZOrderGuard()
@@ -708,19 +770,20 @@ export class DesktopDfmHost implements DfmHost {
 
   #raiseQuietly(): void {
     const native = this.#native
-    if (native === undefined || this.#hostHwnd === undefined) return
+    if (this.#overlaySuspended || native === undefined || this.#hostHwnd === undefined) return
     try { native.raise(this.#hostHwnd) } catch { /* host gone */ }
   }
 
   /**
    * Chromium recreates its web content child window on activation, navigation and
    * relayout; the fresh window lands above the host window. This cheap guard
-   * re-asserts the z-order while the DFM area is on screen.
+   * re-asserts the z-order while the DFM area is on screen and no DOM overlay
+   * needs the foreground.
    */
   #startZOrderGuard(): void {
     if (this.#zOrderTimer !== undefined) return
     this.#zOrderTimer = setInterval(() => {
-      if (!this.#visible || this.#hostHwnd === undefined) return
+      if (!this.#visible || this.#overlaySuspended || this.#hostHwnd === undefined) return
       this.#raiseQuietly()
     }, Z_ORDER_INTERVAL_MS)
     this.#zOrderTimer.unref?.()

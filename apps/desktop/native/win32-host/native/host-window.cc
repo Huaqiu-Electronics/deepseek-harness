@@ -73,15 +73,17 @@ LRESULT CALLBACK HostWndProc(HWND hwnd, UINT message, WPARAM wparam,
     }
     case WM_SETFOCUS: {
       // Keyboard focus must land in the embedded application whenever the host
-      // itself is focused by the shell.
-      if (self != nullptr && self->child != nullptr && ::IsWindow(self->child)) {
+      // itself is focused by the shell, unless a DOM overlay owns the foreground.
+      if (self != nullptr && !self->zOrderSuspended && self->child != nullptr &&
+          ::IsWindow(self->child)) {
         RaiseToTop(self);
         ::SetFocus(self->child);
       }
       return 0;
     }
     case WM_MOUSEACTIVATE: {
-      if (self != nullptr && self->child != nullptr && ::IsWindow(self->child)) {
+      if (self != nullptr && !self->zOrderSuspended && self->child != nullptr &&
+          ::IsWindow(self->child)) {
         RaiseToTop(self);
         ::SetFocus(self->child);
       }
@@ -268,6 +270,13 @@ void SetVisible(HostWindow* host, bool visible) {
   if (host == nullptr || host->hwnd == nullptr) {
     return;
   }
+  host->desiredVisible = visible;
+  if (host->zOrderSuspended) {
+    // A DOM overlay owns the foreground: remember the DFM tab's intent, but do
+    // not show the host until RestoreHostZOrder runs.
+    if (!visible) ::ShowWindow(host->hwnd, SW_HIDE);
+    return;
+  }
   if (::IsWindowVisible(host->hwnd) == (visible ? TRUE : FALSE)) {
     return;
   }
@@ -287,6 +296,11 @@ bool RaiseToTop(HostWindow* host) {
   if (host == nullptr || host->hwnd == nullptr || !::IsWindow(host->hwnd)) {
     return false;
   }
+  // While suspended, a DOM overlay in Chromium's web-content window owns the
+  // foreground; raising here would hide it again (and steal its clicks).
+  if (host->zOrderSuspended) {
+    return false;
+  }
   // GW_HWNDPREV == nullptr means "no sibling above": nothing to do, and asking
   // Windows to re-order an already topmost child would only add flicker.
   if (::GetWindow(host->hwnd, GW_HWNDPREV) == nullptr) {
@@ -304,6 +318,42 @@ bool RaiseToTop(HostWindow* host) {
     ::RedrawWindow(host->hwnd, nullptr, nullptr,
                    RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
   }
+  return raised;
+}
+
+bool SuspendHostZOrder(HostWindow* host) {
+  if (host == nullptr || host->hwnd == nullptr || !::IsWindow(host->hwnd)) {
+    return false;
+  }
+  if (host->zOrderSuspended) {
+    return true;
+  }
+  // Set before SetWindowPos: lowering can synchronously dispatch WM_SIZE /
+  // WM_SETFOCUS, which must not immediately raise the host back up.
+  host->zOrderSuspended = true;
+  const bool lowered =
+      ::SetWindowPos(host->hwnd, HWND_BOTTOM, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
+                         SWP_NOOWNERZORDER) != FALSE;
+  // Chromium composites the DOM onto the parent HWND. A WS_CHILD paints above
+  // its parent's client area no matter where it sits in the sibling z-order, so
+  // hiding the host is the only way to expose the dialog and its hits.
+  ::ShowWindow(host->hwnd, SW_HIDE);
+  return lowered;
+}
+
+bool RestoreHostZOrder(HostWindow* host) {
+  if (host == nullptr || host->hwnd == nullptr || !::IsWindow(host->hwnd)) {
+    return false;
+  }
+  host->zOrderSuspended = false;
+  if (!host->desiredVisible) return true;
+  ::ShowWindow(host->hwnd, SW_SHOWNOACTIVATE);
+  const bool raised = RaiseToTop(host);
+  // Hiding discards the embedded child's pixels; force a synchronous repaint
+  // even when RaiseToTop short-circuits because the host is already on top.
+  ::RedrawWindow(host->hwnd, nullptr, nullptr,
+                 RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
   return raised;
 }
 

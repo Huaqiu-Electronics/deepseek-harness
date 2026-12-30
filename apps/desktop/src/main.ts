@@ -23,6 +23,7 @@ import {
   protocol,
   session,
   shell,
+  type IpcMainEvent,
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
 } from 'electron'
@@ -1012,7 +1013,7 @@ async function main(): Promise<void> {
     callback({ requestHeaders: { ...headers, origin: target.origin, cookie: hostCookie, 'sec-fetch-site': 'same-origin' } })
   })
 
-  const assertMainApplication = (event: IpcMainInvokeEvent): BrowserWindow => {
+  const assertMainApplication = (event: IpcMainEvent | IpcMainInvokeEvent): BrowserWindow => {
     const owner = mainWindow
     if (owner === undefined || event.sender !== owner.webContents || event.senderFrame !== owner.webContents.mainFrame
       || !event.senderFrame.url.startsWith('dsh-app://app/')) throw new Error('Rejected Platform command')
@@ -1087,6 +1088,10 @@ async function main(): Promise<void> {
   ipcMain.handle(DESKTOP_IPC.dfmVisible, (event, visible: unknown) => {
     assertMainApplication(event)
     if (typeof visible === 'boolean') dfmHost.setVisible(visible)
+  })
+  ipcMain.on(DESKTOP_IPC.dfmOverlay, (event, rects: unknown) => {
+    assertMainApplication(event)
+    dfmHost.setOverlayRects(Array.isArray(rects) ? rects : [])
   })
   ipcMain.handle(DESKTOP_IPC.dfmStop, async (event) => {
     assertMainApplication(event)
