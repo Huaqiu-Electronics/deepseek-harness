@@ -249,23 +249,28 @@ describe('historical tool availability on the wire', () => {
     })
   })
 
-  it('loads Codex tool additions through tool-search output', async () => {
+  it('declares Codex tool changes through additional_tools items', async () => {
     // Codex extracts an account id from the token before contacting the mock server.
     const payload = Buffer.from(JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: 'fixture-account' } })).toString('base64url')
     const token = `e30.${payload}.fixture`
     const update = addition()
-    const { requests } = await send('openai-codex', 'gpt-5.5', {
+    // pi-ai 1.4.0 removed gpt-5.5 from the openai-codex catalog; gpt-5.6-sol is
+    // the current model and carries both additional_tools and tool-search support.
+    const { requests } = await send('openai-codex', 'gpt-5.6-sol', {
       messages: [user('first'), update], tools: [baseline, added],
       toolHistory: { tools: [baseline], updates: [{ messageId: update.id, additions: [added] }] },
     }, token)
     expect(requests).toHaveLength(1)
+    expect(requests[0]).not.toHaveProperty('tools')
     expect(requests[0]).toMatchObject({
-      tools: [{ type: 'function', name: 'read' }],
       input: [
+        { type: 'additional_tools', role: 'developer', tools: [
+          { type: 'function', name: 'read', description: baseline.description, parameters: baseline.parameters },
+        ] },
         { role: 'user', content: [{ type: 'input_text', text: 'first' }] },
-        { type: 'tool_search_call', execution: 'client', arguments: { query: 'search', limit: 1 } },
-        { type: 'tool_search_output', execution: 'client', tools: [
-          { type: 'function', name: 'search', description: added.description, parameters: added.parameters, defer_loading: true },
+        { role: 'developer', content: expect.stringContaining('incremental tools update') },
+        { type: 'additional_tools', role: 'developer', tools: [
+          { type: 'function', name: 'search', description: added.description, parameters: added.parameters },
         ] },
         { role: 'developer', content: 'Instruction one.\nInstruction two.' },
       ],
@@ -289,9 +294,12 @@ describe('historical tool availability on the wire', () => {
     ] })
   })
 
-  it('rebuilds the Responses baseline after its immediate tool is removed', async () => {
+  it('declares Responses tool changes through additional_tools after a removal', async () => {
     const update = addition()
     const remove = createDeveloperMessage({ source: { kind: 'tool-registry' }, content: [{ type: 'tool-removal', toolName: 'read' }] })
+    // pi-ai 1.4.0 marks gpt-5.4 with additional_tools support, so every tool
+    // declaration travels as an in-place additional_tools item instead of a
+    // top-level tools array.
     const { requests } = await send('openai', 'gpt-5.4', {
       messages: [user('first'), update, remove], tools: [added],
       toolHistory: { tools: [baseline], updates: [
@@ -299,11 +307,14 @@ describe('historical tool availability on the wire', () => {
       ] },
     })
     expect(requests).toHaveLength(1)
-    expect(requests[0]).toHaveProperty('tools', [expect.objectContaining({ name: 'search' })])
-    expect(requests[0]).toHaveProperty('input', [
-      { role: 'user', content: [{ type: 'input_text', text: 'first' }] },
-      { role: 'developer', content: 'Instruction one.\nInstruction two.' },
-    ])
+    expect(requests[0]).not.toHaveProperty('tools')
+    expect(requests[0]).toMatchObject({
+      input: [
+        { type: 'additional_tools', role: 'developer', tools: [expect.objectContaining({ name: 'search' })] },
+        { role: 'user', content: [{ type: 'input_text', text: 'first' }] },
+        { role: 'developer', content: 'Instruction one.\nInstruction two.' },
+      ],
+    })
     expect(JSON.stringify(requests[0])).not.toContain('tool_removal')
     expect(JSON.stringify(requests[0])).not.toContain('Read a file')
   })
