@@ -96,8 +96,8 @@ afterEach(async () => {
 })
 
 async function fixtureDirectory(bundle: {
-  version?: string
-  artifactVersion?: string
+  version?: string | number | undefined
+  artifactVersion?: string | null
   matches?: string[]
   metadata?: object
 } = {}): Promise<{ directory: string; sha256: string }> {
@@ -106,7 +106,7 @@ async function fixtureDirectory(bundle: {
   const artifact = 'huaqiu-ui-custom.user.js'
   const header = [
     '// ==UserScript==',
-    `// @version      ${bundle.artifactVersion ?? '0.1.36'}`,
+    ...(bundle.artifactVersion === null ? [] : [`// @version      ${bundle.artifactVersion ?? '0.1.36'}`]),
     ...(bundle.matches ?? ['https://smt.hqchip.com/bom/index*']).map(pattern => `// @match        ${pattern}`),
     '// ==/UserScript==',
     '',
@@ -115,7 +115,7 @@ async function fixtureDirectory(bundle: {
   const sha256 = createHash('sha256').update(source).digest('hex')
   await writeFile(join(directory, artifact), source)
   await writeFile(join(directory, 'version.json'), JSON.stringify(bundle.metadata ?? {
-    version: bundle.version ?? '0.1.36', artifact, sha256,
+    version: 'version' in bundle ? bundle.version : '0.1.36', artifact, sha256,
   }))
   return { directory, sha256 }
 }
@@ -124,9 +124,7 @@ describe('loadHuaqiuUiCustom', () => {
   it('loads the vendored artifact with verified integrity and @match page rules', async () => {
     const bundle = await loadHuaqiuUiCustom(RESOURCE_DIRECTORY)
     expect(bundle.name).toBe('huaqiu-ui-custom')
-    expect(bundle.version).toBe('0.1.36')
     expect(bundle.artifact).toBe('huaqiu-ui-custom.user.js')
-    expect(bundle.source).toContain('// @version      0.1.36')
     expect(bundle.pages).toContainEqual({ host: 'smt.hqchip.com', pathPrefix: '/bom/index' })
     expect(bundle.pages).toContainEqual({ host: 'smt.hqchip.com', pathPrefix: '/bom/pcb-3d' })
     expect(bundle.pages).toContainEqual({ host: 'www.hqpcb.com', pathPrefix: '/mycenter/orders/pcb/quote' })
@@ -139,9 +137,14 @@ describe('loadHuaqiuUiCustom', () => {
     await expect(loadHuaqiuUiCustom(directory)).rejects.toThrow('sha256 mismatch')
   })
 
-  it('rejects an artifact version that disagrees with version.json', async () => {
-    const { directory } = await fixtureDirectory({ version: '0.1.37', artifactVersion: '0.1.36' })
-    await expect(loadHuaqiuUiCustom(directory)).rejects.toThrow('does not match version.json')
+  it.each(['0.1.37', ' 0.1.36'])('loads with informational version %j despite different artifact metadata', async (version) => {
+    const { directory, sha256 } = await fixtureDirectory({ version, artifactVersion: '0.1.36' })
+    await expect(loadHuaqiuUiCustom(directory)).resolves.toMatchObject({ version: version.trim(), sha256 })
+  })
+
+  it.each([undefined, '', '   ', 42])('loads with absent or non-informative version %j', async (version) => {
+    const { directory, sha256 } = await fixtureDirectory({ version, artifactVersion: null })
+    await expect(loadHuaqiuUiCustom(directory)).resolves.toMatchObject({ version: 'unknown', sha256 })
   })
 
   it('rejects path traversal in the artifact name and unsupported @match patterns', async () => {
