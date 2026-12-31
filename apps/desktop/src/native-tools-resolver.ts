@@ -143,6 +143,49 @@ export function hqdfmResourcesRoots(options: BundledHqdfmOptions): string[] {
 }
 
 /**
+ * Whether a candidate resources root carries a readable native-tools manifest
+ * declaring at least one usable program. The Host's registry reads the same
+ * `<resources>/native-tools/<platform>-<arch>/manifest.json` layout.
+ * @param root - Candidate resources root.
+ * @param platform - Runtime platform.
+ * @param architecture - Runtime architecture.
+ * @returns true when this root can serve native tools to the Host.
+ */
+function hasUsableNativeToolsManifest(root: string, platform: string, architecture: string): boolean {
+  const manifestPath = join(nativeToolsDirectory(root, platform, architecture), 'manifest.json')
+  if (!existsSync(manifestPath)) return false
+  try {
+    const parsed = JSON.parse(readFileSync(manifestPath, 'utf8')) as { tools?: unknown }
+    if (parsed === null || typeof parsed !== 'object' || typeof parsed.tools !== 'object' || parsed.tools === null) return false
+    return Object.values(parsed.tools).some((entry) => {
+      if (typeof entry !== 'object' || entry === null) return false
+      const tool = entry as ManifestTool
+      return tool.available === true && typeof tool.executable === 'string' && tool.executable !== ''
+    })
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Choose the resources root handed to the Node-mode Host's native-tool registry.
+ *
+ * Unpackaged Electron runs with `process.resourcesPath` pointing at Electron's
+ * own resources, which has no staged native tools, while the main process finds
+ * HQDFM through the development staging tree. Sharing the candidate roots here
+ * keeps the Host's `desktopNativeTools` service aligned with the main process so
+ * plugins such as `hardware-artifacts` can discover bundled HQDFM in development.
+ * @param options - Resolution options.
+ * @returns the first candidate root with a usable manifest, or the primary root.
+ */
+export function hostNativeToolsResources(options: BundledHqdfmOptions = {}): string {
+  const roots = hqdfmResourcesRoots(options)
+  const platform = options.platform ?? process.platform
+  const architecture = options.architecture ?? process.arch
+  return roots.find(root => hasUsableNativeToolsManifest(root, platform, architecture)) ?? roots[0] ?? ''
+}
+
+/**
  * Resolve the bundled HQDFM installation for the Electron main process.
  * @param options - Resolution options.
  * @returns validated executable path, application working directory and version.

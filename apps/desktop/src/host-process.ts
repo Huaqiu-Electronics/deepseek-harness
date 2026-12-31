@@ -187,6 +187,8 @@ export class DesktopHostProcess {
    * @param packageManager - Bundled pnpm entry and Node launcher directory, scoped to package operations.
    * @param onPlatformSession - Private credential updates for embedded Platform views.
    * @param onPluginOperation - Optional diagnostic sink; malformed records are ignored without failing the Host.
+   * @param nativeToolsResources - Resources root whose `native-tools` manifest the Host reads;
+   *   defaults to the shell's `process.resourcesPath`.
    */
   constructor(
     private readonly node: string,
@@ -200,6 +202,7 @@ export class DesktopHostProcess {
 
     private readonly onPlatformSession?: (session: PlatformSession | null) => void,
     private readonly onPluginOperation?: (record: PluginOperationRecord) => void,
+    private readonly nativeToolsResources?: string,
   ) {}
 
   /**
@@ -223,7 +226,7 @@ export class DesktopHostProcess {
       // that fact and hands it over so native-tool discovery reads the packaged directory.
       env: {
         ...desktopNodeEnvironment(this.node, undefined, this.environment),
-        DSH_DESKTOP_RESOURCES_DIR: process.resourcesPath,
+        DSH_DESKTOP_RESOURCES_DIR: this.nativeToolsResources ?? process.resourcesPath,
       },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     })

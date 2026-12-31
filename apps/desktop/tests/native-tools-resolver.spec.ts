@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { resolveBundledHqdfm } from '../src/native-tools-resolver.ts'
+import { hostNativeToolsResources, resolveBundledHqdfm } from '../src/native-tools-resolver.ts'
 
 const roots: string[] = []
 afterEach(() => {
@@ -98,5 +98,53 @@ describe('resolveBundledHqdfm (Electron main process)', () => {
         resourcesPath: traversal, platform: 'win32', architecture: 'x64', environment: {},
       }), bad).toThrow(/unavailable from the bundled native tools/u)
     }
+  })
+})
+
+describe('hostNativeToolsResources (Node-mode Host registry)', () => {
+  it('uses the packaged resources root when it declares usable native tools', () => {
+    const resourcesPath = fixture(manifest)
+    expect(hostNativeToolsResources({
+      resourcesPath, isPackaged: true, platform: 'win32', architecture: 'x64', environment: {},
+    })).toBe(resourcesPath)
+  })
+
+  it('falls back to the development staging tree when Electron resources has no manifest', () => {
+    const appPath = mkdtempSync(join(tmpdir(), 'host-hqdfm-app-'))
+    roots.push(appPath)
+    const staging = join(appPath, '.desktop-build', 'targets', 'win-x64')
+    const directory = join(staging, 'native-tools', 'win32-x64')
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest))
+
+    expect(hostNativeToolsResources({
+      resourcesPath: join(appPath, 'electron', 'resources'),
+      appPath,
+      isPackaged: false,
+      platform: 'win32',
+      architecture: 'x64',
+      environment: {},
+    })).toBe(staging)
+  })
+
+  it('respects DSH_DESKTOP_RESOURCES_DIR and skips malformed or empty manifests', () => {
+    const override = fixture(manifest)
+    const broken = fixture(undefined)
+    writeFileSync(join(broken, 'native-tools', 'win32-x64', 'manifest.json'), '{not-json')
+    const empty = fixture({ ...manifest, tools: { hqdfm: { ...manifest.tools.hqdfm, available: false } } })
+    expect(hostNativeToolsResources({
+      resourcesPath: broken,
+      isPackaged: true,
+      platform: 'win32',
+      architecture: 'x64',
+      environment: { DSH_DESKTOP_RESOURCES_DIR: override },
+    })).toBe(override)
+    expect(hostNativeToolsResources({
+      resourcesPath: empty,
+      isPackaged: true,
+      platform: 'win32',
+      architecture: 'x64',
+      environment: {},
+    })).toBe(empty)
   })
 })
