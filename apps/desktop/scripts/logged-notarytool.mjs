@@ -9,16 +9,31 @@ import { packagingErrorDetails, packagingStep } from './packaging-step.mjs'
 
 const exec = promisify(execFile)
 const AUTH_FLAGS = new Set(['--apple-id', '--password', '--team-id', '--key', '--key-id', '--issuer', '--keychain', '--keychain-profile'])
+// Uploads to Apple's notary bucket can fail to establish a transport connection on restricted networks; retry those.
+const UPLOAD_ATTEMPTS = 24
+const UPLOAD_RETRY_DELAY_MS = 1500
+const TRANSIENT_UPLOAD = /HTTPClientError\.|HTTPError\(statusCode: nil/u
 
 async function execute(args) {
-  try {
-    const { stdout } = await exec('/usr/bin/xcrun', ['notarytool', ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
-    return stdout
-  } catch (error) {
-    // Apple can report rejection with a nonzero exit; electron-notarize needs its JSON ID to retrieve diagnostics.
-    if (args[0] === 'wait' && typeof error.code === 'number' && typeof error.stdout === 'string' && error.stdout.trim()) return error.stdout
-    throw new Error(`notarytool ${args[0]} failed (code: ${String(error.code ?? 'unknown')}, signal: ${String(error.signal ?? 'none')})\n`
-      + `stdout: ${error.stdout ?? ''}\nstderr: ${error.stderr ?? ''}`, { cause: error })
+  const attempts = args[0] === 'submit' ? UPLOAD_ATTEMPTS : 1
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const { stdout } = await exec('/usr/bin/xcrun', ['notarytool', ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+      return stdout
+    } catch (error) {
+      // Apple can report rejection with a nonzero exit; electron-notarize needs its JSON ID to retrieve diagnostics.
+      if (args[0] === 'wait' && typeof error.code === 'number' && typeof error.stdout === 'string' && error.stdout.trim()) return error.stdout
+      const stderr = typeof error.stderr === 'string' ? error.stderr : ''
+      if (args[0] === 'submit' && attempt < attempts && TRANSIENT_UPLOAD.test(stderr)) {
+        // Child stdout is parsed as JSON by electron-notarize, and its stderr is merged into the same buffer.
+        const directory = process.env.DSH_DESKTOP_PACKAGING_RUN_DIR
+        if (directory) recordPackagingEvent(directory, { type: 'notarytool-upload-retry', attempt, attempts })
+        await new Promise(resolvePromise => setTimeout(resolvePromise, UPLOAD_RETRY_DELAY_MS))
+        continue
+      }
+      throw new Error(`notarytool ${args[0]} failed (code: ${String(error.code ?? 'unknown')}, signal: ${String(error.signal ?? 'none')})\n`
+        + `stdout: ${error.stdout ?? ''}\nstderr: ${error.stderr ?? ''}`, { cause: error })
+    }
   }
 }
 
@@ -76,6 +91,8 @@ export async function runLoggedNotarytool(args, directory, invoke = execute) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const args = process.argv.slice(2)
+  // Standard S3 upload: the Transfer Acceleration endpoint is unreachable through local HTTP proxies.
+  if (args[0] === 'submit' && !args.includes('--no-s3-acceleration')) args.push('--no-s3-acceleration')
   const directory = process.env.DSH_DESKTOP_PACKAGING_RUN_DIR
   try { process.stdout.write(await runLoggedNotarytool(args, directory)) }
   catch (error) {
