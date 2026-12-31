@@ -315,6 +315,18 @@ ${HTTP_HOST}`)
     expect(await response.json()).toEqual({ runtime, profile, cwd: realpathSync(profile), nodePath: '/custom', registry: 'https://registry.example.test/', nodeOptions: '--no-warnings', runAsNode: '1', internals: true })
   })
 
+  it('hands the resolved native-tools resources root to the Host', async () => {
+    const runtime = projectWithHost(HTTP_HOST.replace(
+      '{runtime: process.argv[2]',
+      '{resourcesDir: process.env.DSH_DESKTOP_RESOURCES_DIR, runtime: process.argv[2]',
+    ))
+    const host = new DesktopHostProcess(process.execPath, runtime, runtime, undefined, process.env,
+      undefined, undefined, undefined, undefined, undefined, '/staged/native-tools')
+    hosts.push(host)
+    const { url } = await host.start()
+    expect(await (await fetch(url)).json()).toMatchObject({ resourcesDir: '/staged/native-tools' })
+  })
+
   it.each([
     ["process.send({ type: 'fatal', message: 'startup failed' }); process.disconnect()", 'startup failed'],
     ["process.send({ type: 'ready', url: 4 })", 'invalid IPC event'],

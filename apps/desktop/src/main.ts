@@ -33,7 +33,7 @@ import { DesktopProjectManager } from './project-manager.ts'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
 import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-view.ts'
 import { DesktopDfmHost, type DfmBounds } from './dfm-host.ts'
-import { resolveBundledHqdfm } from './native-tools-resolver.ts'
+import { hostNativeToolsResources, resolveBundledHqdfm } from './native-tools-resolver.ts'
 import { installDesktopFileDrag } from './file-drag.ts'
 import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
@@ -671,7 +671,13 @@ async function main(): Promise<void> {
           segmentBytes: 256 * 1024, recordBytes: 4096, queuedBytes: 64 * 1024,
         })
         operationJournal.enqueue(JSON.stringify(record))
-      })
+      },
+      hostNativeToolsResources({
+        resourcesPath: process.resourcesPath,
+        appPath: app.getAppPath(),
+        isPackaged: app.isPackaged,
+      }),
+    )
     return {
       start: async () => {
         const ready = await host.start()
