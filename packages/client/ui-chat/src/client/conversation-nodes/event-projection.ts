@@ -143,6 +143,8 @@ export interface DisplayFailure {
   readonly provider?: string
   /** Provider payload's own code, when the adapter extracted it structurally. */
   readonly providerErrorCode?: string
+  /** Provider-requested minimum delay in milliseconds, when valid. */
+  readonly providerRetryAfterMs?: number
 }
 
 /**
@@ -158,15 +160,22 @@ export function displayFailure(failure: unknown): DisplayFailure {
     message?: unknown
     provider?: unknown
     providerErrorCode?: unknown
+    providerRetryAfterMs?: unknown
   }
   const code = typeof record.code === 'string' ? record.code : undefined
   const provider = typeof record.provider === 'string' && record.provider.length > 0 ? record.provider : undefined
   const providerErrorCode = typeof record.providerErrorCode === 'string' && record.providerErrorCode.length > 0
     ? record.providerErrorCode
     : undefined
+  const providerRetryAfterMs = typeof record.providerRetryAfterMs === 'number'
+    && Number.isFinite(record.providerRetryAfterMs)
+    && record.providerRetryAfterMs > 0
+    ? record.providerRetryAfterMs
+    : undefined
   const attribution = {
     ...provider === undefined ? {} : { provider },
     ...providerErrorCode === undefined ? {} : { providerErrorCode },
+    ...providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs },
   }
   // Provider AUTH messages may echo a masked or partially preserved credential.
   // Keep the raw diagnostic in the Session log, but never retain it in UI state.

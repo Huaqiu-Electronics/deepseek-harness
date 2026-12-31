@@ -912,14 +912,14 @@ describe('MessageItem arms', () => {
     const summary = view.container.querySelector('summary')
     expect(details?.open).toBe(false)
     expect(details?.dataset.active).toBe('true')
-    expect(view.getByRole('status').textContent).toBe('正在重试模型请求（1/2） · 3s')
+    expect(view.getByRole('status').textContent).toBe('AI 连接中断，正在重试… 3 秒后重试')
     expect(view.getByText('重试延迟：').parentElement?.textContent).toBe('重试延迟：2500毫秒')
     expect(view.getByText('失败原因：').parentElement?.textContent).toBe('失败原因：连接被重置')
 
     act(() => { vi.advanceTimersByTime(1_100) })
-    expect(view.getByRole('status').textContent).toBe('正在重试模型请求（1/2） · 2s')
+    expect(view.getByRole('status').textContent).toBe('AI 连接中断，正在重试… 2 秒后重试')
     act(() => { vi.advanceTimersByTime(1_000) })
-    expect(view.getByRole('status').textContent).toBe('正在重试模型请求（1/2） · 1s')
+    expect(view.getByRole('status').textContent).toBe('AI 连接中断，正在重试… 1 秒后重试')
 
     view.rerender(
       <MessageItem
@@ -942,7 +942,7 @@ describe('MessageItem arms', () => {
         }}
       />,
     )
-    expect(view.getByRole('status').textContent).toBe('正在重试模型请求（2/2） · 4s')
+    expect(view.getByRole('status').textContent).toBe('AI 连接中断，正在重试… 4 秒后重试')
 
     if (summary === null) throw new Error('retry summary missing')
     fireEvent.click(summary)

@@ -39,6 +39,7 @@ export const ChatFlow = memo(function ChatFlow({
       ? location.turn.status === 'open' ? location.turn.start?.time : undefined
       : undefined
   })
+  const hasOutput = useChat(snapshot => snapshot.legacy.partial !== null || snapshot.legacy.runningCalls.length > 0)
   const latestTurnOpen = useChatNode(latestTurnAnchor ?? '', (node) => {
     const location = node?.location
     return (location?.kind === 'turn' || location?.kind === 'step') && location.turn.status === 'open'
@@ -94,7 +95,7 @@ export const ChatFlow = memo(function ChatFlow({
   return [
     ...rows, ...leadingRows, ...openingRows,
     ...running || holding ? [<RunningStatus key="running" startTime={runningStartTime} paused={disconnected}
-      holding={holding} t={t} />] : [],
+      holding={holding} hasOutput={hasOutput} t={t} />] : [],
     ...pendingRows,
   ]
 })

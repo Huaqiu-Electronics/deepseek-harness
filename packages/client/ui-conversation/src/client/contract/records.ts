@@ -158,6 +158,8 @@ export interface TurnErrorNode {
    * carried no parseable top-level `code`.
    */
   providerErrorCode?: string
+  /** Provider-requested minimum retry delay in milliseconds, when valid. */
+  providerRetryAfterMs?: number
 }
 
 /** Durable notice for a turn ended by the per-request output-token cap. */

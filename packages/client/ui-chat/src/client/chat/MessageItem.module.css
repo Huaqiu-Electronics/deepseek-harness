@@ -299,6 +299,111 @@
   font: var(--dsw-font-markdown-code-block-small);
 }
 
+.retryActionButton,
+.retryDraftPrimary {
+  padding: 2px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.retryActionButton:hover:not(:disabled),
+.retryDraftPrimary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent);
+}
+
+.retryActionButton:disabled,
+.retryDraftPrimary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.retryActionButton:focus-visible,
+.retryDraftPrimary:focus-visible,
+.retryDraftText:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, var(--dsw-alias-label-primary));
+  outline-offset: 1px;
+}
+
+.retryDraft {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 8px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-l2, transparent);
+  color: var(--dsw-alias-label-primary);
+}
+
+.retryDraftTitle {
+  font-weight: 600;
+}
+
+.retryDraftWarning,
+.retryDraftNotice,
+.retryDraftError {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.retryDraftError {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.retryDraftText {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 6px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.retryDraftInstruction {
+  padding: 6px 8px;
+  border-left: 2px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.retryDraftAttachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.retryDraftAttachments li[data-status="missing"] {
+  color: var(--dsw-alias-state-error-primary);
+  text-decoration: line-through;
+}
+
+.retryDraftCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.retryDraftActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .maxTokensTitle {
   margin-right: 6px;
   color: var(--dsw-alias-state-warn-primary);

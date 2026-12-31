@@ -52,12 +52,52 @@ function failureMessage(
   message: string,
   code: unknown,
   t: ChatViewSlotProps['t'],
+  options: { readonly terminal?: boolean; readonly cooldownSeconds?: number } = {},
 ): string {
   if (code === 'ACCOUNT_SIGNED_OUT') return t('message.failure.accountSignedOut')
   if (code === 'INTERRUPTED') return t('message.failure.interrupted')
   if (code === 'ACCOUNT_SIGN_IN_REQUIRED') return t('message.failure.accountSignInRequired')
   if (code === 'QUOTA' || code === 'ACCOUNT_QUOTA') return t('message.failure.quota')
-  return code === 'AUTH' ? t('message.failure.auth') : message
+  if (code === 'AUTH') return t('message.failure.auth')
+  if (code === 'ROUTE_COOLDOWN') {
+    const seconds = options.cooldownSeconds ?? 0
+    return seconds > 0
+      ? t('message.failure.cooldown', { seconds })
+      : t('message.failure.serviceUnavailable')
+  }
+  if (!options.terminal) return message
+  if (code === 'TRANSPORT') return t('message.failure.localConnection')
+  if (code === 'SERVER' || code === 'TIMEOUT' || code === 'RECOVERY_BUDGET_EXHAUSTED') {
+    return t('message.failure.serviceUnavailable')
+  }
+  return message
+}
+
+/**
+ * Remaining whole seconds until a durable cooldown deadline. The interval only
+ * runs while a positive deadline remains and stops on disposal.
+ * @param deadline - wall-clock deadline in milliseconds, or undefined.
+ * @returns remaining whole seconds, never negative.
+ */
+function useCooldownSeconds(deadline: number | undefined): number {
+  const [remaining, setRemaining] = useState(() => deadline === undefined ? 0 : Math.max(0, deadline - Date.now()))
+  useEffect(() => {
+    if (deadline === undefined) {
+      setRemaining(0)
+      return
+    }
+    const update = (): number => {
+      const next = Math.max(0, deadline - Date.now())
+      setRemaining(current => current === next ? current : next)
+      return next
+    }
+    if (update() === 0) return
+    const timer = window.setInterval(() => {
+      if (update() === 0) window.clearInterval(timer)
+    }, 1_000)
+    return () => { window.clearInterval(timer) }
+  }, [deadline])
+  return remaining === 0 ? 0 : Math.ceil(remaining / 1_000)
 }
 
 function ModelRetryItem({ node, active, t }: {
@@ -104,13 +144,16 @@ function ModelRetryItem({ node, active, t }: {
         ? t('message.retry.started')
         : t('message.retry.scheduled')
   const seconds = active ? remainingSeconds : scheduledSeconds
+  const activeText = `${t('message.retry.interrupted')} ${t('message.retry.nextIn', { seconds })}`
 
   return (
     <details className={css.retryRow} data-active={active || undefined}>
       <summary className={css.retrySummary}>
         <span className={css.retryText} role="status">
           <TextShimmer active={active}>
-            {t('message.retry.status', { label, retry: node.retry, maximum, seconds })}
+            {active
+              ? activeText
+              : t('message.retry.status', { label, retry: node.retry, maximum, seconds })}
           </TextShimmer>
         </span>
       </summary>
@@ -135,12 +178,18 @@ function TurnErrorItem({ node, t, action }: {
   /** Feature actions contributed by the turn-error action slot. */
   action?: ReactNode
 }) {
+  const cooldownDeadline = node.providerRetryAfterMs === undefined
+    ? undefined
+    : node.time + node.providerRetryAfterMs
+  const cooldownSeconds = useCooldownSeconds(cooldownDeadline)
   return (
     <div className={css.turnErrorRow} role="status">
       <StateDot state="error" className={css.turnErrorDot} />
       <div className={css.turnErrorCopy}>
         <span className={css.turnErrorTitle}>{node.code === 'ACCOUNT_SIGNED_OUT' || node.code === 'INTERRUPTED' ? t('message.taskStopped') : t('message.turnError')}</span>
-        <span className={css.turnErrorMessage}>{failureMessage(node.message, node.code, t)}</span>
+        <span className={css.turnErrorMessage}>
+          {failureMessage(node.message, node.code, t, { terminal: true, cooldownSeconds })}
+        </span>
         {action}
       </div>
       {node.code !== undefined && node.code !== 'INTERRUPTED' && <code className={css.turnErrorCode}>{node.code}</code>}

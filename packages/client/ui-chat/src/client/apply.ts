@@ -39,6 +39,8 @@ import { UserContent } from './chat/UserContent.tsx'
 import { ActivityPill, UsagePill } from './chat/StatsPills.tsx'
 import { registerConversationNodes } from './conversation-nodes/register.ts'
 import { QuotaNoticeHost } from './chat/QuotaNoticeHost.tsx'
+import { RetryAction, type RetryActionInjected } from './chat/RetryDraft.tsx'
+import { resolveRetryOrigin } from './chat/retry-origin.ts'
 import { en, ja, es, fr, de, ru, pt, NS, zh } from './locale.ts'
 import { TranscriptViewRow, type TranscriptViewRowInjected } from './settings/TranscriptViewRow.tsx'
 import { createChatStore } from './stores.ts'
@@ -347,5 +349,31 @@ export function apply(ctx: Context): void {
 
   ctx.slots.inject('conversation.approval.detail', () =>
     ctx.slots.register({ name: 'conversation.approval.detail' }, ApprovalCommand))
+
+  // Generic user-confirmed new-turn Retry. Auth/quota CTAs take precedence
+  // inside the component; this entry stays dormant for those turns.
+  ctx.slots.inject('conversation.chat.turn-error.action', () => ctx.slots.register({
+    name: 'conversation.chat.turn-error.action',
+    id: 'chat.retry',
+    order: 100,
+    locale: NS,
+    inject: (sessionId: SessionId): RetryActionInjected => {
+      const binding = ctx.sessions.binding(sessionId)
+      if (binding === undefined) throw new Error(`ui-chat: unknown session "${sessionId}"`)
+      return {
+        resolveOrigin: turn => resolveRetryOrigin(binding.eventSource.getSnapshot().entries, turn),
+        readImage: async (attachment) => {
+          const result = await binding.session.readAttachment(attachment)
+          return result.ok ? result.value.data : undefined
+        },
+        submitRetry: async (parts) => {
+          const result = await binding.session.prompt([...parts], 'queue')
+          return result.ok
+            ? { ok: true }
+            : { ok: false, code: result.error.code, message: result.error.message }
+        },
+      }
+    },
+  }, RetryAction))
 
 }
