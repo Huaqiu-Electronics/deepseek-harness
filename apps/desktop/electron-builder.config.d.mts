@@ -47,7 +47,7 @@ export interface DesktopElectronBuilderConfig {
     }
   }
   readonly nsis: {
-    readonly uninstallDisplayName: '${productName}'
+    readonly uninstallDisplayName: '华秋EE Studio'
     readonly include: string
     readonly oneClick: false
     readonly perMachine: false

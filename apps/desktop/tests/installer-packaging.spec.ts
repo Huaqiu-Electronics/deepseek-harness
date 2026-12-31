@@ -54,7 +54,7 @@ describe('installer preparation preserves application dependencies', () => {
       expect(appInfo.companyName).toBe('Huaqiu Electronics')
       expect(appInfo.copyright).toBe(`Copyright © ${new Date().getFullYear()} Huaqiu Electronic Design Agent Platform`)
       if (platform === 'win32') {
-        expect(expandMacro(config.nsis.uninstallDisplayName, null, appInfo, {}, false)).toBe('Huaqiu Electronic Design Agent Platform')
+        expect(expandMacro(config.nsis.uninstallDisplayName, null, appInfo, {}, false)).toBe('华秋EE Studio')
         expect(config.nsis.installerLanguages).toEqual(readInstallerLocales().map(locale => locale.id))
       }
       const aboutIcon = config.extraResources.find(resource => resource.to === 'icon.png')
