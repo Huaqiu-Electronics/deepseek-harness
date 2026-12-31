@@ -42,7 +42,7 @@ export const zh = {
   'menu.openIn': '在应用中打开',
   'menu.openInSidebar': '在侧边栏打开',
   'menu.openInFloat': '在浮窗中打开',
-  'menu.finder': '在 Finder 中显示',
+  'menu.finder': '在访达中显示',
   'menu.reveal': '在文件夹显示',
   'menu.defaultApp': '使用默认应用打开',
   'menu.external': '外部浏览器打开',
@@ -176,7 +176,7 @@ export const es = {
   'app.finder': 'Finder',
   'app.explorer': 'Explorador de archivos',
   'app.filemanager': 'Archivos',
-  'app.terminal': 'terminales',
+  'app.terminal': 'Terminal',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -210,7 +210,7 @@ export const fr = {
   'app.finder': 'Finder',
   'app.explorer': 'Explorateur de fichiers',
   'app.filemanager': 'Fichiers',
-  'app.terminal': 'Borne',
+  'app.terminal': 'Terminal',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -312,5 +312,5 @@ export const pt = {
   'app.finder': 'Finder',
   'app.explorer': 'Explorador de arquivos',
   'app.filemanager': 'Arquivos',
-  'app.terminal': 'Terminais',
+  'app.terminal': 'Terminal',
 } satisfies Record<keyof typeof en, string>

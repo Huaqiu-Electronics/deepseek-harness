@@ -61,6 +61,7 @@ function createProductApi(options: { readonly setupWindow: boolean }): DshDeskto
       }) },
     },
     deviceInfo: () => ipcRenderer.invoke(DESKTOP_IPC.deviceInfo) as Promise<string>,
+    hideForExternalApp: () => ipcRenderer.invoke(DESKTOP_IPC.hideForExternalApp) as Promise<void>,
     registerPlaceOrder: handler => registerPlaceOrderHandler(handler),
     // The exits exist only in the setup document; the workspace window has its
     // own ways to close and focus, and offering it these would be a promise with

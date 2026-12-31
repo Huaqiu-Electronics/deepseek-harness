@@ -416,7 +416,9 @@ function createWindow(preload: string, show = false, primary = false, subframePr
       const messages = currentDesktopLocale().messages
       Menu.buildFromTemplate(items.map(item => ({
         ...item,
-        ...(process.platform === 'win32' && item.role !== undefined && item.role in messages
+        // Electron's role labels follow the operating system language, not the
+        // application's selected language, so every platform uses our copy.
+        ...(item.role !== undefined && item.role in messages
           ? { label: messages[item.role as keyof typeof messages] } : {}),
         accelerator: '',
       }))).popup({ window })
@@ -1380,30 +1382,41 @@ async function main(): Promise<void> {
   // Keep app.name stable: Electron derives its default userData directory from it.
   const darwin = process.platform === 'darwin'
   // A copy of Electron 44's macOS Edit menu that binds Paste and Match Style to Shift+Command+V
-  // (#7782) and keeps Electron's Option+Shift+Command+V as a hidden alias.
-  const macEditMenu = (messages: DesktopMessages): MenuItemConstructorOptions => ({ role: 'editMenu', submenu: [
-    { role: 'undo' },
-    { role: 'redo' },
+  // (#7782) and keeps Electron's Option+Shift+Command+V as a hidden alias. Every title and item
+  // label comes from the desktop locale: Electron role labels follow the macOS system language,
+  // not the language selected inside the application.
+  const macEditMenu = (messages: DesktopMessages): MenuItemConstructorOptions => ({ label: messages.editMenu, submenu: [
+    { role: 'undo', label: messages.undo },
+    { role: 'redo', label: messages.redo },
     { type: 'separator' },
-    { role: 'cut' },
-    { role: 'copy' },
-    { role: 'paste' },
-    { role: 'pasteAndMatchStyle', accelerator: 'Shift+Command+V' },
-    { role: 'pasteAndMatchStyle', accelerator: 'Option+Shift+Command+V', visible: false, acceleratorWorksWhenHidden: true },
-    { role: 'delete' },
-    { role: 'selectAll' },
+    { role: 'cut', label: messages.cut },
+    { role: 'copy', label: messages.copy },
+    { role: 'paste', label: messages.paste },
+    { role: 'pasteAndMatchStyle', label: messages.pasteAndMatchStyle, accelerator: 'Shift+Command+V' },
+    { role: 'pasteAndMatchStyle', label: messages.pasteAndMatchStyle, accelerator: 'Option+Shift+Command+V', visible: false, acceleratorWorksWhenHidden: true },
+    { role: 'delete', label: messages.delete },
+    { role: 'selectAll', label: messages.selectAll },
     { type: 'separator' },
     { label: messages.substitutionsMenu, submenu: [
-      { role: 'showSubstitutions' },
+      { role: 'showSubstitutions', label: messages.showSubstitutions },
       { type: 'separator' },
-      { role: 'toggleSmartQuotes' },
-      { role: 'toggleSmartDashes' },
-      { role: 'toggleTextReplacement' },
+      { role: 'toggleSmartQuotes', label: messages.toggleSmartQuotes },
+      { role: 'toggleSmartDashes', label: messages.toggleSmartDashes },
+      { role: 'toggleTextReplacement', label: messages.toggleTextReplacement },
     ] },
-    { label: messages.speechMenu, submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] },
+    { label: messages.speechMenu, submenu: [
+      { role: 'startSpeaking', label: messages.startSpeaking },
+      { role: 'stopSpeaking', label: messages.stopSpeaking },
+    ] },
+  ] })
+  const macWindowMenu = (messages: DesktopMessages): MenuItemConstructorOptions => ({ label: messages.windowMenu, submenu: [
+    { role: 'minimize', label: messages.minimize },
+    { role: 'zoom', label: messages.zoom },
+    { type: 'separator' },
+    { role: 'front', label: messages.bringAllToFront },
   ] })
   const platformMenus = (): MenuItemConstructorOptions[] => darwin
-    ? [shortcuts.fileMenu(currentDesktopLocale().messages), macEditMenu(currentDesktopLocale().messages), { role: 'windowMenu' }]
+    ? [shortcuts.fileMenu(currentDesktopLocale().messages), macEditMenu(currentDesktopLocale().messages), macWindowMenu(currentDesktopLocale().messages)]
     : [{ role: 'editMenu' }]
   const hideCommands: MenuItemConstructorOptions[] = darwin
     ? [{ role: 'hide', label: currentDesktopLocale().messages.hideApplication },
@@ -1529,6 +1542,26 @@ async function main(): Promise<void> {
       window.hide()
     }
   }
+  /**
+   * Hand the foreground to another native application the user just opened.
+   *
+   * A fullscreen macOS window owns its Space and covers what was launched, so
+   * leave fullscreen first and hide the application once the transition ends;
+   * hiding the app (rather than only its window) also activates the other app.
+   */
+  const backgroundForExternalApp = (window: BrowserWindow): void => {
+    if (window.isFullScreen()) {
+      window.once('leave-full-screen', () => { if (!window.isDestroyed()) app.hide() })
+      window.setFullScreen(false)
+    } else {
+      app.hide()
+    }
+  }
+  ipcMain.handle(DESKTOP_IPC.hideForExternalApp, (event) => {
+    const owner = assertMainApplication(event)
+    if (process.platform !== 'darwin' || owner.isDestroyed()) return
+    backgroundForExternalApp(owner)
+  })
   /**
    * The Hardware Environment surface (`toolchain-setup-route.ts`).
    *

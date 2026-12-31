@@ -198,6 +198,7 @@ const harness = await vi.hoisted(async () => {
     requestSingleInstanceLock: () => true,
     setAsDefaultProtocolClient: vi.fn(),
     exit: vi.fn(),
+    hide: vi.fn(),
     relaunch: vi.fn(),
     focus: vi.fn(),
     quit: vi.fn(() => {
@@ -1145,6 +1146,41 @@ describe('desktop main startup', () => {
     }
   })
 
+  it('leaves macOS fullscreen and hides the application when a native editor opens', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    const window = harness.windows[0]!
+    const handler = harness.handlers.get(DESKTOP_IPC.hideForExternalApp)!
+    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+    expect(() => handler({ sender: {}, senderFrame: window.webContents.mainFrame })).toThrow('Rejected Platform command')
+    // Windowed: hide the app so the launched editor becomes frontmost.
+    handler(event)
+    expect(harness.app.hide).toHaveBeenCalledOnce()
+    // Fullscreen: leave the Space first, then hide once macOS confirms the transition.
+    window.fullscreen = true
+    window.setFullScreen.mockImplementation(() => {})
+    harness.app.hide.mockClear()
+    handler(event)
+    expect(window.setFullScreen).toHaveBeenCalledWith(false)
+    expect(harness.app.hide).not.toHaveBeenCalled()
+    window.fullscreen = false
+    window.emit('leave-full-screen')
+    expect(harness.app.hide).toHaveBeenCalledOnce()
+  })
+
+  it.each(['win32', 'linux'] as const)('keeps the window in front when a native editor opens on %s', async (platform) => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    const window = harness.windows[0]!
+    harness.handlers.get(DESKTOP_IPC.hideForExternalApp)!({
+      sender: window.webContents, senderFrame: window.webContents.mainFrame,
+    })
+    expect(harness.app.hide).not.toHaveBeenCalled()
+    expect(window.setFullScreen).not.toHaveBeenCalled()
+  })
+
   it.each(['darwin', 'win32', 'linux'] as const)('limits native titlebar styling to macOS on %s', async (platform) => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
     await import('../src/main.ts')
@@ -1353,15 +1389,16 @@ describe('desktop main startup', () => {
       item.role ?? (item.type === 'separator' ? 'separator' : item.label)
     const template = harness.menu.buildFromTemplate.mock.calls
       .map(call => call[0])
-      .find(items => items.some(item => item.role === 'editMenu'))
+      .find(items => items.some(item => item.label === en.fileMenu || item.role === 'editMenu'))
     if (template === undefined) throw new Error('application menu missing')
     expect(template.map(describeItem)).toEqual(platform === 'darwin'
-      ? ['Desktop test', en.fileMenu, 'editMenu', 'windowMenu']
+      ? ['Desktop test', en.fileMenu, en.editMenu, en.windowMenu]
       : ['Application', 'editMenu'])
     const describeEdit = (items: MenuItemConstructorOptions[]): unknown[] => items.map(item => Array.isArray(item.submenu)
       ? [describeItem(item), describeEdit(item.submenu)]
       : [describeItem(item), item.accelerator, item.visible, item.acceleratorWorksWhenHidden].filter(value => value !== undefined))
-    const edit = template.find(item => item.role === 'editMenu')!.submenu as MenuItemConstructorOptions[] | undefined
+    const edit = template.find(item => item.label === en.editMenu || item.role === 'editMenu')!
+      .submenu as MenuItemConstructorOptions[] | undefined
     expect(edit === undefined ? undefined : describeEdit(edit)).toEqual(platform === 'darwin'
       ? [['undo'], ['redo'], ['separator'], ['cut'], ['copy'], ['paste'],
         ['pasteAndMatchStyle', 'Shift+Command+V'], ['pasteAndMatchStyle', 'Option+Shift+Command+V', false, true],
@@ -1369,6 +1406,27 @@ describe('desktop main startup', () => {
         [en.substitutionsMenu, [['showSubstitutions'], ['separator'], ['toggleSmartQuotes'], ['toggleSmartDashes'], ['toggleTextReplacement']]],
         [en.speechMenu, [['startSpeaking'], ['stopSpeaking']]]]
       : undefined)
+    if (platform === 'darwin') {
+      const labelsOf = (items: MenuItemConstructorOptions[]): unknown[] => items.map(item => Array.isArray(item.submenu)
+        ? [item.label, labelsOf(item.submenu)]
+        : item.type === 'separator' ? 'separator' : [item.role ?? item.label, item.label])
+      const window = template.find(item => item.label === en.windowMenu)!.submenu as MenuItemConstructorOptions[]
+      expect(labelsOf(template.find(item => item.label === en.editMenu)!.submenu as MenuItemConstructorOptions[])).toEqual([
+        ['undo', en.undo], ['redo', en.redo], 'separator',
+        ['cut', en.cut], ['copy', en.copy], ['paste', en.paste],
+        ['pasteAndMatchStyle', en.pasteAndMatchStyle], ['pasteAndMatchStyle', en.pasteAndMatchStyle],
+        ['delete', en.delete], ['selectAll', en.selectAll], 'separator',
+        [en.substitutionsMenu, [
+          ['showSubstitutions', en.showSubstitutions], 'separator',
+          ['toggleSmartQuotes', en.toggleSmartQuotes], ['toggleSmartDashes', en.toggleSmartDashes],
+          ['toggleTextReplacement', en.toggleTextReplacement],
+        ]],
+        [en.speechMenu, [['startSpeaking', en.startSpeaking], ['stopSpeaking', en.stopSpeaking]]],
+      ])
+      expect(labelsOf(window)).toEqual([
+        ['minimize', en.minimize], ['zoom', en.zoom], 'separator', ['front', en.bringAllToFront],
+      ])
+    }
     const application = template[0]!.submenu as MenuItemConstructorOptions[]
     expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual(platform === 'darwin'
       ? ['about', 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'toggleDevTools', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit']
@@ -1511,16 +1569,16 @@ describe('desktop main startup', () => {
 
     window.webContents.emit('context-menu', {}, { isEditable: true, selectionText: 'text', editFlags })
     expect(harness.menu).toHaveBeenLastCalledWith([
-      { role: 'undo', enabled: true, accelerator: '' }, { role: 'redo', enabled: false, accelerator: '' },
+      { role: 'undo', enabled: true, label: en.undo, accelerator: '' }, { role: 'redo', enabled: false, label: en.redo, accelerator: '' },
       { type: 'separator', accelerator: '' },
-      { role: 'cut', enabled: true, accelerator: '' }, { role: 'copy', enabled: true, accelerator: '' },
-      { role: 'paste', enabled: true, accelerator: '' }, { type: 'separator', accelerator: '' },
-      { role: 'selectAll', enabled: true, accelerator: '' },
+      { role: 'cut', enabled: true, label: en.cut, accelerator: '' }, { role: 'copy', enabled: true, label: en.copy, accelerator: '' },
+      { role: 'paste', enabled: true, label: en.paste, accelerator: '' }, { type: 'separator', accelerator: '' },
+      { role: 'selectAll', enabled: true, label: en.selectAll, accelerator: '' },
     ])
     expect(harness.popup).toHaveBeenCalledWith({ window })
 
     window.webContents.emit('context-menu', {}, { isEditable: false, selectionText: 'text', editFlags })
-    expect(harness.menu).toHaveBeenLastCalledWith([{ role: 'copy', enabled: true, accelerator: '' }])
+    expect(harness.menu).toHaveBeenLastCalledWith([{ role: 'copy', enabled: true, label: en.copy, accelerator: '' }])
 
     harness.menu.mockClear()
     window.webContents.emit('context-menu', {}, { isEditable: false, selectionText: '', editFlags })

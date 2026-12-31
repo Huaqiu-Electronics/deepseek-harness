@@ -44,6 +44,7 @@ export const DESKTOP_IPC = {
   fileDragStart: 'dsh-desktop:file-drag-start',
   fileDragRelease: 'dsh-desktop:file-drag-release',
   deviceInfo: 'dsh-desktop:device-info',
+  hideForExternalApp: 'dsh-desktop:hide-for-external-app',
   localeBootstrap: 'dsh-desktop:locale-bootstrap',
   localeChanged: 'dsh-desktop:locale-changed',
   updatesChannelGet: 'dsh-desktop:updates-channel-get',
@@ -176,6 +177,14 @@ export interface DshDesktopProductApi {
    * @returns `name=value` fields separated by `; `, with no hostname, user name, or serial number.
    */
   deviceInfo(): Promise<string>
+  /**
+   * Step the Desktop window back while another native application opens.
+   *
+   * On macOS a fullscreen workspace stays in its own Space and hides what was
+   * just launched, so the shell leaves fullscreen and hides the application.
+   * Other platforms keep the window where the user put it.
+   */
+  hideForExternalApp(): Promise<void>
   /**
    * Let the loaded plugin supply the caption menu's Place Order workflow.
    *
