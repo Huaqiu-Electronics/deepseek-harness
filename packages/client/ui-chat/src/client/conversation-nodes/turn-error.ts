@@ -18,6 +18,7 @@ interface TurnErrorFailureFacts {
   readonly code?: string
   readonly provider?: string
   readonly providerErrorCode?: string
+  readonly providerRetryAfterMs?: number
 }
 
 interface TurnErrorState {
@@ -29,6 +30,7 @@ interface TurnErrorState {
     readonly code?: string
     readonly provider?: string
     readonly providerErrorCode?: string
+    readonly providerRetryAfterMs?: number
   }
 }
 
@@ -71,6 +73,7 @@ function failureFrom(match: ConversationMatch): TurnErrorState['failure'] | unde
     ...(display.code === undefined ? {} : { code: display.code }),
     ...(display.provider === undefined ? {} : { provider: display.provider }),
     ...(display.providerErrorCode === undefined ? {} : { providerErrorCode: display.providerErrorCode }),
+    ...(display.providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs: display.providerRetryAfterMs }),
   }
 }
 
@@ -119,6 +122,7 @@ export const turnErrorDefinition: ConversationNodeDefinition<TurnErrorState> = {
       ...failure.code === undefined ? {} : { code: failure.code },
       ...failure.provider === undefined ? {} : { provider: failure.provider },
       ...failure.providerErrorCode === undefined ? {} : { providerErrorCode: failure.providerErrorCode },
+      ...failure.providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs: failure.providerRetryAfterMs },
     }
     return chatNode(context, 'turn-error', node.seq, node, { groupTree: 'turn' })
   },

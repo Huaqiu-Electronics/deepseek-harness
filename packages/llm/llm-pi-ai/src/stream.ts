@@ -31,15 +31,39 @@ export function mapUsage(usage: PiUsage): TokenUsage {
   }
 }
 
+/** Transport facts captured beside pi-ai's flattened error message. */
+export interface PiAiTransportFacts {
+  /** HTTP status observed at the fetch boundary, when any response arrived. */
+  readonly status?: number
+  /** Provider-requested minimum delay parsed from Retry-After, relative to receipt. */
+  readonly retryAfterMs?: number
+  /** Top-level provider payload code read structurally from a response body. */
+  readonly providerErrorCode?: string
+  /** Local transport error name/code, sanitized (never a URL or header). */
+  readonly transportErrorCode?: string
+  /** Whether an HTTP 200 streaming body carried a structured error envelope. */
+  readonly streamErrorEnvelope?: boolean
+}
+
 // XXX(pi-ai upstream): pi-ai flattens the caught error to `error.message`
 // (api/anthropic-messages.js: `errorMessage = error instanceof Error ?
 // error.message : JSON.stringify(error)`), discarding the original Error and its
-// `cause` chain before it reaches us. undici carries the actionable transport
-// detail on `cause` (e.g. `SocketError: other side closed`) but hands the fetch
-// wrapper a bare `terminated`, so we are left pattern-matching terse words here.
-// If pi-ai ever forwards the original Error (or a fetch/dispatcher hook that lets
-// us capture the cause ourselves), classify on `code`/`cause` instead of text.
-function classifyPiAiError(message: string): string {
+// `cause` chain before it reaches us. The adapter's fetch wrapper captures the
+// HTTP status, Retry-After and structured payload code beside the message; the
+// text patterns below remain the fallback when no transport facts exist.
+function classifyPiAiError(message: string, facts?: PiAiTransportFacts): string {
+  const providerCode = extractProviderErrorCode(message) ?? facts?.providerErrorCode
+  // Known business/quota evidence takes precedence over generic status.
+  if (isQuotaExceededError(message) || providerCode === 'insufficient_user_quota') return QUOTA_EXCEEDED_CODE
+  if (providerCode !== undefined
+    && (providerCode === 'service_unavailable' || providerCode === 'server_error' || providerCode === 'overloaded')) {
+    return 'SERVER'
+  }
+  const status = facts?.status
+  if (status === 401 || status === 403) return 'AUTH'
+  if (status === 429) return 'RATE_LIMIT'
+  if (status === 413 || status === 400) return 'INVALID_REQUEST'
+  if (status !== undefined && status >= 500 && status <= 599) return 'SERVER'
   if (/\b(?:401|403)\b/.test(message)) return 'AUTH'
   if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE
   if (/\b429\b|rate.?limit/i.test(message)) return 'RATE_LIMIT'
@@ -64,7 +88,27 @@ function classifyPiAiError(message: string): string {
     || /\bterminated\b|premature close/i.test(message)) {
     return 'TRANSPORT'
   }
+  if (facts?.transportErrorCode !== undefined) return 'TRANSPORT'
   return 'PI_AI_ERROR'
+}
+
+function failureFacts(
+  facts: PiAiTransportFacts | undefined,
+  message: string,
+): {
+  status?: number
+  providerRetryAfterMs?: number
+  providerErrorCode?: string
+} {
+  if (facts === undefined) return {}
+  const providerErrorCode = extractProviderErrorCode(message) ?? facts.providerErrorCode
+  return {
+    ...facts.status === undefined ? {} : { status: facts.status },
+    ...facts.retryAfterMs === undefined || facts.retryAfterMs <= 0
+      ? {}
+      : { providerRetryAfterMs: facts.retryAfterMs },
+    ...providerErrorCode === undefined ? {} : { providerErrorCode },
+  }
 }
 
 /**
@@ -107,7 +151,11 @@ export function extractProviderErrorCode(message: string): string | undefined {
  *   `EMPTY_RESPONSE` error, while terminal `pending` and `deferred` states map
  *   to non-retryable `PI_AI_ERROR` failures.
  */
-export function mapStopReason(message: AssistantMessage, contextWindow?: number): FinishReason {
+export function mapStopReason(
+  message: AssistantMessage,
+  contextWindow?: number,
+  facts?: PiAiTransportFacts,
+): FinishReason {
   const piAiOverflow = isContextOverflow(message, contextWindow)
   const harnessOverflow = message.stopReason === 'error'
     && message.errorMessage !== undefined
@@ -152,12 +200,13 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number)
     }
     case 'error': {
       const text = message.errorMessage ?? 'pi-ai stream error'
-      const providerErrorCode = extractProviderErrorCode(text)
+      const providerErrorCode = extractProviderErrorCode(text) ?? facts?.providerErrorCode
       return {
         kind: 'error',
         failure: {
           message: text,
-          code: classifyPiAiError(text),
+          code: classifyPiAiError(text, facts),
+          ...failureFacts(facts, text),
           ...providerErrorCode === undefined ? {} : { providerErrorCode },
         },
       }
@@ -184,6 +233,7 @@ export async function* toStreamChunks(
   contextWindow?: number,
   callerSignal?: AbortSignal,
   requestedModel?: string,
+  facts?: PiAiTransportFacts,
 ): AsyncGenerator<StreamChunk> {
   // pi-ai contentIndex ↔ our block index map 1:1 (both count blocks from 0
   // in stream order), but we track ids per index for tool calls.
@@ -257,7 +307,7 @@ export async function* toStreamChunks(
         }
         yield {
           type: 'finish',
-          reason: mapStopReason(event.message, contextWindow),
+          reason: mapStopReason(event.message, contextWindow, facts),
           replayState: toPiReplayState(event.message, requestedModel),
         }
         return
@@ -270,6 +320,7 @@ export async function* toStreamChunks(
           reason: mapStopReason(
             callerSignal?.aborted ? { ...event.error, stopReason: 'aborted' } : event.error,
             contextWindow,
+            facts,
           ),
         }
         return

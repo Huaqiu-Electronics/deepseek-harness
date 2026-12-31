@@ -2576,14 +2576,14 @@ describe('ChatView', () => {
     const view = render(<h.ChatView {...h.props} />)
     const disclosure = view.container.querySelector('details') as HTMLDetailsElement
     expect(disclosure.dataset.active).toBe('true')
-    expect(within(disclosure).getByRole('status').textContent).toBe('正在重试模型请求（1/2） · 1s')
+    expect(within(disclosure).getByRole('status').textContent).toBe('AI 连接中断，正在重试… 1 秒后重试')
 
     act(() => {
       h.setChat({ nodes: [user(1, 'try'), nextRetry] })
     })
     expect(within(disclosure).getAllByRole('status')).toHaveLength(1)
     expect(view.container.querySelector('details')).toBe(disclosure)
-    expect(within(disclosure).getByRole('status').textContent).toBe('正在重试模型请求（2/2） · 1s')
+    expect(within(disclosure).getByRole('status').textContent).toBe('AI 连接中断，正在重试… 1 秒后重试')
 
     act(() => {
       h.setChat({
@@ -3854,7 +3854,7 @@ describe('ChatView', () => {
       { running: true },
     )
     const view = render(<h.ChatView {...h.props} />)
-    const status = view.getByRole('status')
+    const status = view.container.querySelector('[data-chat-running] [role="status"]') as HTMLElement
     const content = runningContent(view.container)!
     expect(content.textContent).toMatch(/^深度求索中，用时 \d+分\d+秒 ···$/)
     expect(turnProcessControl(view.container)).toBeNull()
@@ -3876,7 +3876,7 @@ describe('ChatView', () => {
     act(() => { vi.advanceTimersByTime(2_000) })
     expect(content.textContent).toMatch(/^深度求索中，用时 \d+分\d+秒 ···$/)
     expect(content.textContent).not.toBe(beforeTick)
-    expect(view.getByRole('status')).toBe(status)
+    expect(view.container.querySelector('[data-chat-running] [role="status"]')).toBe(status)
     expect(status.textContent).toBe('深度求索中')
     act(() => {
       h.setSession({ testInbox: { 'next-turn': [], 'next-step': [] } })
@@ -3926,7 +3926,7 @@ describe('ChatView', () => {
     act(() => { vi.advanceTimersByTime(303_000) })
     expect(content.textContent).toMatch(/^深度求索中，用时 \d+小时\d+分\d+秒 ···$/)
     expect(content.textContent).not.toBe(hourlyText)
-    expect(view.getByRole('status').textContent).toBe('深度求索中')
+    expect(view.container.querySelector('[data-chat-running] [role="status"]')?.textContent).toBe('深度求索中')
     view.unmount()
     expect(vi.getTimerCount()).toBe(0)
   }))

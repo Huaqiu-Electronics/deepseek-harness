@@ -273,6 +273,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.waitingIndicator {
+  margin-top: 4px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: calc(var(--dsh-content-font-size, 14px) - 3px);
+  line-height: 18px;
+}
+
 .runningIcon {
   position: relative;
   display: inline-flex;

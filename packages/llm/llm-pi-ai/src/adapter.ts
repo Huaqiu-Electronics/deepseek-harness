@@ -57,12 +57,150 @@ import type {
   ToolSchema,
 } from '@deepseek-ai/dsh-llm'
 import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
-import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
+import { idleWatchdog, timeoutOf, TimeoutReason } from '@deepseek-ai/dsh-timeout'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 import { requestImageTarget, toPiContext } from './context.ts'
 import { conversationUpdates, createModels, getSupportedThinkingLevels } from './models.ts'
 import { toStreamChunks } from './stream.ts'
+import type { PiAiTransportFacts } from './stream.ts'
 import type { PiAiRequestHeaderContext } from './types.ts'
+
+/**
+ * Parse Retry-After as nonnegative delta-seconds or an HTTP-date converted at
+ * receipt. Malformed, negative and already-past values yield no minimum delay.
+ * @param value - raw Retry-After header value.
+ * @param wallNow - wall clock at receipt in milliseconds.
+ * @returns positive relative delay in milliseconds, when valid.
+ */
+export function parseRetryAfter(value: string | null, wallNow = Date.now()): number | undefined {
+  if (value === null) return undefined
+  const trimmed = value.trim()
+  if (trimmed === '') return undefined
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed)
+    if (!Number.isFinite(seconds) || seconds <= 0) return undefined
+    const delayMs = Math.round(seconds * 1_000)
+    return delayMs > 0 && Number.isFinite(delayMs) ? delayMs : undefined
+  }
+  const date = Date.parse(trimmed)
+  if (!Number.isFinite(date)) return undefined
+  const delayMs = date - wallNow
+  return delayMs > 0 ? delayMs : undefined
+}
+
+function extractPayloadCode(text: string): string | undefined {
+  const start = text.indexOf('{')
+  const end = text.lastIndexOf('}')
+  if (start < 0 || end < start) return undefined
+  try {
+    const parsed: unknown = JSON.parse(text.slice(start, end + 1))
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined
+    const code = (parsed as { code?: unknown }).code
+    return typeof code === 'string' && code.length > 0 ? code : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function transportErrorCode(error: unknown): string | undefined {
+  let current: unknown = error
+  let fallbackName: string | undefined
+  for (let depth = 0; depth < 4 && current !== null && typeof current === 'object'; depth += 1) {
+    const candidate = current as { code?: unknown; name?: unknown; cause?: unknown }
+    if (typeof candidate.code === 'string' && candidate.code.length > 0) return candidate.code
+    if (fallbackName === undefined && typeof candidate.name === 'string' && candidate.name !== 'Error') {
+      fallbackName = candidate.name
+    }
+    current = candidate.cause
+  }
+  return fallbackName
+}
+
+/**
+ * Capture transport facts beside pi-ai's flattened error text. The wrapper
+ * observes every response the SDK receives, including non-2xx, without
+ * altering status handling, headers, body streaming or TLS validation.
+ * @returns mutable capture plus the fetch implementation to pass to pi-ai.
+ */
+export function createTransportCapture(): { facts: PiAiTransportFacts; fetch: typeof globalThis.fetch } {
+  const facts: {
+    status?: number
+    retryAfterMs?: number
+    providerErrorCode?: string
+    transportErrorCode?: string
+    streamErrorEnvelope?: boolean
+  } = {}
+  const sniffSse = (body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> => {
+    const decoder = new TextDecoder()
+    let buffer = ''
+    const scan = (text: string): void => {
+      buffer += text
+      let newline = buffer.indexOf('\n')
+      while (newline >= 0) {
+        const line = buffer.slice(0, newline).trim()
+        buffer = buffer.slice(newline + 1)
+        newline = buffer.indexOf('\n')
+        if (!line.startsWith('data:')) continue
+        const payload = line.slice(5).trim()
+        if (payload === '' || payload === '[DONE]') continue
+        try {
+          const parsed: unknown = JSON.parse(payload)
+          if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) continue
+          const error = (parsed as { error?: unknown }).error
+          if (typeof error !== 'object' || error === null || Array.isArray(error)) continue
+          facts.streamErrorEnvelope = true
+          const code = (error as { code?: unknown }).code
+          if (typeof code === 'string' && code.length > 0) facts.providerErrorCode = code
+        } catch {
+          // Non-JSON data frames are ordinary model deltas.
+        }
+      }
+      if (buffer.length > 65_536) buffer = buffer.slice(-4_096)
+    }
+    return body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        scan(decoder.decode(chunk, { stream: true }))
+        controller.enqueue(chunk)
+      },
+      flush(controller) {
+        scan(decoder.decode())
+        controller.enqueue(new Uint8Array(0))
+      },
+    }))
+  }
+  const wrapped: typeof globalThis.fetch = async (input, init) => {
+    try {
+      const response = await globalThis.fetch(input, init)
+      facts.status = response.status
+      const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'))
+      if (retryAfterMs !== undefined) facts.retryAfterMs = retryAfterMs
+      if (response.status < 200 || response.status >= 300) {
+        try {
+          const text = await response.clone().text()
+          const code = extractPayloadCode(text)
+          if (code !== undefined) facts.providerErrorCode = code
+        } catch {
+          // Unreadable error bodies leave the observed status and headers intact.
+        }
+        return response
+      }
+      const contentType = response.headers.get('content-type') ?? ''
+      if (contentType.toLowerCase().includes('text/event-stream') && response.body !== null) {
+        return new Response(sniffSse(response.body), {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        })
+      }
+      return response
+    } catch (error: unknown) {
+      const code = transportErrorCode(error)
+      if (code !== undefined) facts.transportErrorCode = code
+      throw error
+    }
+  }
+  return { facts, fetch: wrapped }
+}
 
 /**
  * Initially active declaration added to an Anthropic request whose projected
@@ -431,6 +569,20 @@ export class PiAiAdapter extends LlmAdapter {
       : AbortSignal.any([options.signal, consumer.signal])
     const streamIdleTimeoutMs = profile.streamIdleTimeoutMs
     using watchdog = idleWatchdog(upstream, streamIdleTimeoutMs, 'LLM_STREAM_IDLE_TIMEOUT')
+    const firstOutputTimeoutMs = profile.firstOutputTimeoutMs
+    const firstOutput = new AbortController()
+    const firstOutputExpired = Promise.withResolvers<never>()
+    // The rejection is observed by the race below; a later clear can never
+    // leave it unhandled because the timer is cancelled before that.
+    firstOutputExpired.promise.catch(() => {})
+    let firstOutputTimer: ReturnType<typeof setTimeout> | undefined
+    let firstOutputCleared = false
+    const clearFirstOutput = (): void => {
+      if (firstOutputCleared) return
+      firstOutputCleared = true
+      if (firstOutputTimer !== undefined) clearTimeout(firstOutputTimer)
+      firstOutputTimer = undefined
+    }
 
     try {
       const containsImage = options.messages.some(message => contentHasImage(message.content))
@@ -457,26 +609,40 @@ export class PiAiAdapter extends LlmAdapter {
             maxBytes: profile.requestImageMaxBytes,
           },
         }, onReplayDegrade, updates.systemPromptUpdate === 'in-history')
+      const transport = createTransportCapture()
+      const dispatchSignal = AbortSignal.any([watchdog.signal, firstOutput.signal])
+      firstOutputTimer = setTimeout(() => {
+        const reason = new TimeoutReason('LLM_FIRST_OUTPUT_TIMEOUT', firstOutputTimeoutMs)
+        firstOutput.abort(reason)
+        firstOutputExpired.reject(reason)
+      }, firstOutputTimeoutMs)
       const events = snapshot.models.streamSimple(model, context, {
         ...profileOptions(profile, reasoning, apiKey),
         ...options.temperature === undefined ? {} : { temperature: options.temperature },
         ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
         ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
-        signal: watchdog.signal,
+        signal: dispatchSignal,
         headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders),
+        fetch: transport.fetch,
       })
-      const iterator = toStreamChunks(events, model.contextWindow, options.signal, model.id)[Symbol.asyncIterator]()
+      const iterator = toStreamChunks(events, model.contextWindow, options.signal, model.id, transport.facts)[Symbol.asyncIterator]()
       let exhausted = false
       try {
         while (true) {
-          const result = await watchdog.next(iterator)
+          const result = await Promise.race([watchdog.next(iterator), firstOutputExpired.promise])
           if (result.done) {
             exhausted = true
+            clearFirstOutput()
             return
           }
+          // toStreamChunks yields only for meaningful model events (content,
+          // reasoning, tool-call progress) or terminal usage/finish; SSE
+          // heartbeats that carry no event never reach this point.
+          clearFirstOutput()
           yield result.value
         }
       } finally {
+        clearFirstOutput()
         if (!exhausted) {
           consumer.abort('pi-ai stream consumer stopped')
           // A demand the deadline abandoned can stay pending forever, and this
@@ -486,7 +652,18 @@ export class PiAiAdapter extends LlmAdapter {
         }
       }
     } catch (error: unknown) {
-      if (timeoutOf(watchdog.signal, 'LLM_STREAM_IDLE_TIMEOUT') !== undefined) {
+      clearFirstOutput()
+      const directReason = error instanceof TimeoutReason ? error : undefined
+      if (directReason?.code === 'LLM_FIRST_OUTPUT_TIMEOUT'
+        || timeoutOf(firstOutput.signal, 'LLM_FIRST_OUTPUT_TIMEOUT') !== undefined) {
+        throw new LlmError(
+          `pi-ai first meaningful output timeout after ${firstOutputTimeoutMs}ms`,
+          'TIMEOUT',
+          { cause: error },
+        )
+      }
+      if (directReason?.code === 'LLM_STREAM_IDLE_TIMEOUT'
+        || timeoutOf(watchdog.signal, 'LLM_STREAM_IDLE_TIMEOUT') !== undefined) {
         throw new LlmError(`pi-ai stream idle timeout after ${streamIdleTimeoutMs}ms`, 'TIMEOUT', { cause: error })
       }
       if (options.signal?.aborted) {
@@ -494,6 +671,7 @@ export class PiAiAdapter extends LlmAdapter {
       }
       throw error
     } finally {
+      clearFirstOutput()
       consumer.abort('pi-ai stream consumer stopped')
     }
   }
